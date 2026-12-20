@@ -3,10 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!--site-head-->
-<link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
-<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#1e2a24">
 <meta property="og:title" content="Reedshot">
 <meta property="og:description" content="VR hunting game. Play on Meta Quest, phone or computer.">
 <meta property="og:image" content="https://blockstar21.github.io/reedshot/img/preview.jpg">
@@ -15,6 +12,10 @@
 <!--/site-head-->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Reedshot</title>
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="img/icon-180.png">
+<meta name="theme-color" content="#2e3a1e">
 <meta name="claude:search" content="Reedshot is a 360-degree WebXR bird-hunting game for VR headsets such as Meta Quest, with mouse and touch play on desktop and phone. You stand in a dusk marsh ringed by tall reeds, send Scout the Boykin spaniel to flush birds, shoot them with a break-action shotgun and reload by hand from a hip pouch. A 3D duck-hunting style shooting game with a sunset sky, swaying reeds and a reflective pond.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
@@ -26,6 +27,7 @@ body>canvas{display:block;position:fixed;inset:0;width:100%;height:100%;cursor:n
 #ui{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
 #top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 h1{margin:0;font-size:clamp(26px,5vw,40px);line-height:1.05;font-weight:700;text-shadow:0 2px 8px #000a}
+h1 .logo{display:block;width:clamp(170px,26vw,300px);height:auto;filter:drop-shadow(0 3px 8px #0009)}
 #top p{margin:2px 0 0;color:#fff4e6;font-size:14px;max-width:30em;text-shadow:0 1px 6px #000c}
 #hud canvas{display:block;width:min(44vw,340px);height:auto;border-radius:10px}
 @media(max-width:640px){#top{flex-direction:column;gap:6px}#hud canvas{width:min(92vw,420px)}h1{font-size:24px}}
@@ -67,7 +69,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <div id="ui">
   <div id="top">
     <div>
-      <h1>Reedshot</h1>
+      <h1><img class="logo" src="img/logo.png" alt="Reedshot" width="1000" height="441"></h1>
       <p id="sub">A 360° dusk marsh with photo-scanned ground textures (CC0, Poly Haven). Send Scout, your Boykin spaniel, into the reeds, shoot what flies up, and reload your shotgun by hand.</p>
     </div>
     <div id="hud"></div>
@@ -806,6 +808,10 @@ const msgTex = new THREE.CanvasTexture(msgCv); msgTex.colorSpace = THREE.SRGBCol
 const msg = new THREE.Mesh(new THREE.PlaneGeometry(6, 6 * 440 / 1024), new THREE.MeshBasicMaterial({ map: msgTex, transparent: true, fog: false, depthWrite: false, depthTest: false }));
 msg.renderOrder = 10; scene.add(msg);
 let msgLines = [];
+// Blake's Reedshot logo stands in for the word on the title board, in the headset and on screen
+const logoImg = new Image(); logoImg.decoding = 'async';
+logoImg.onload = () => { if (msgLines?.[0] === 'Reedshot') setMsg(...msgLines); };
+logoImg.src = 'img/logo.png';
 function setMsg(...lines) {
   if (NET.role === 'host') netSend({ t: 'msg', l: lines });
   msgLines = lines;
@@ -814,7 +820,8 @@ function setMsg(...lines) {
   mx.textAlign = 'center'; mx.textBaseline = 'middle';
   mx.shadowColor = 'rgba(40,10,40,.7)'; mx.shadowBlur = 16; mx.shadowOffsetY = 5;
   lines.forEach((t, i) => {
-    if (i === 0) { mx.fillStyle = '#fff4e6'; mx.font = '700 120px "Chakra Petch", sans-serif'; mx.lineWidth = 14; mx.strokeStyle = 'rgba(30,12,30,.55)'; mx.strokeText(t, 512, 90, 980); mx.fillText(t, 512, 90, 980); }
+    if (i === 0 && t === 'Reedshot' && logoImg.complete && logoImg.naturalWidth) { const h = 160, w = h * logoImg.naturalWidth / logoImg.naturalHeight; mx.save(); mx.shadowBlur = 0; mx.shadowOffsetY = 0; mx.drawImage(logoImg, 512 - w / 2, 6, w, h); mx.restore(); }
+    else if (i === 0) { mx.fillStyle = '#fff4e6'; mx.font = '700 120px "Chakra Petch", sans-serif'; mx.lineWidth = 14; mx.strokeStyle = 'rgba(30,12,30,.55)'; mx.strokeText(t, 512, 90, 980); mx.fillText(t, 512, 90, 980); }
     else { mx.fillStyle = i === 1 ? '#ffe1b8' : '#f3d6ff'; mx.font = (i === 1 ? '500 50px' : '500 38px') + ' "Chakra Petch", sans-serif'; mx.lineWidth = 9; mx.strokeStyle = 'rgba(30,12,30,.6)'; mx.strokeText(t, 512, 120 + i * 80 - (i > 1 ? 20 : 0), 1000); mx.fillText(t, 512, 120 + i * 80 - (i > 1 ? 20 : 0), 1000); }
   });
   msgTex.needsUpdate = true;
@@ -2187,9 +2194,6 @@ function speciesFor(r) {
   const w0 = [5, 3, 1 + r * 0.3, 1 + r * 0.25, 0.4 + r * 0.3, 0.25 + r * 0.15], w = pool.map((k, i) => HUNT_KEY === 'duck' ? w0[i] : (i ? 1 + r * 0.2 : 3));
   const pick = (() => { let x = Math.random() * w.reduce((a, b) => a + b); for (let i = 0; i < w.length; i++) if ((x -= w[i]) < 0) return pool[i]; return pool[0]; })();
   return pick;
-  let x = Math.random() * w.reduce((a, b) => a + b);
-  for (let i = 0; i < w.length; i++) if ((x -= w[i]) < 0) return i;
-  return 0;
 }
 // now and then a bird wears an aluminum leg band, the trophy every bird hunter hopes for
 const bandGeo = new THREE.TorusGeometry(0.022, 0.009, 6, 14), bandMat = std(0xd9dee4, { metalness: 0.9, roughness: 0.22 });
@@ -2724,7 +2728,7 @@ function spawnArcade(force, at, herd) {
     // the monarch: the biggest, darkest, oldest animal on the mountain. Three body hits, or one through the heart
     c.monarch = true; c.gold = true; c.hp = Math.max(3, sp.hp + 1); c.g.scale.multiplyScalar(1.4);
     c.g.traverse(o => { if (o.isMesh && o.material?.color) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.78); if (o.material.emissive) o.material.emissive.setHex(0x2a1c00); } });
-    setMsg('The monarch is moving', 'Heart and lungs drops it. Body shots take three'); setTimeout(() => { if (state === 'stage') setMsg(); }, 2600);
+    setMsg(HUNT_KEY === 'turkey' ? 'The boss gobbler is coming' : 'The monarch is moving', BIG ? 'Heart and lungs drops it. Body shots take three' : HUNT_KEY === 'turkey' ? 'A head shot drops him. Body shots take three' : 'It takes three hits'); setTimeout(() => { if (state === 'stage') setMsg(); }, 2600);
     S.jingle?.([196, 247, 294, 392], 0.18, 'triangle', 0.2); for (let k = 0; k < 2; k++) setTimeout(() => S[HUNT.answer || HUNT.sound]?.(), 400 + k * 1600);
   } else if (role === 'target' && Math.random() < (0.08 + round * 0.01) * (arc.twist === 'gold' ? 4 : 1)) {
     c.gold = true; // record class: bigger, faster, worth triple
@@ -2982,16 +2986,16 @@ let cleanShots = 0;
 // ---------- a daily challenge: the same one all day, a new one tomorrow ----------
 let cuppedCount = 0;
 const DAILIES = [
-  { id: 'dbl2', text: 'Shoot 2 doubles in one hunt', test: () => doubles >= 2 },
-  { id: 'cup2', text: 'Take 2 ducks as they land in your decoys', test: () => cuppedCount >= 2 },
-  { id: 'clean', text: 'Make a clean kill on big game', test: () => cleanShots >= 1 },
+  { id: 'dbl2', text: 'Shoot 2 doubles in one hunt', test: () => doubles + (arc.doubles || 0) >= 2 },
+  { id: 'cup2', text: 'Take 2 ducks as they land in your decoys', test: () => cuppedCount >= 2, when: () => HUNT_KEY === 'duck' },
+  { id: 'clean', text: 'Make a clean kill on big game', test: () => cleanShots >= 1, when: () => BIG },
   { id: 'acc', text: 'Shoot 70% or better with at least 6 in the bag', test: () => bag >= 6 && shotsFired && bag / shotsFired >= 0.7 },
-  { id: 'goose', text: 'Bag a Canada goose', test: () => (bagBy['Canada goose'] || 0) >= 1 },
-  { id: 'limit', text: 'Fill your bag limit', test: r => r === 'limit' },
+  { id: 'goose', text: 'Bag a Canada goose', test: () => (bagBy['Canada goose'] || 0) >= 1, when: () => HUNT_KEY === 'duck' },
+  { id: 'limit', text: 'Fill your bag limit', test: r => r === 'limit', when: () => !ARC },
   { id: 'r3', text: 'Clear 3 rounds in one hunt', test: () => round >= 4 },
 ];
 const DAY = (() => { const d = new Date(); return d.getFullYear() * 1000 + Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5); })();
-const DAILY = DAILIES[DAY % DAILIES.length];
+const DAILY_POOL = DAILIES.filter(d => !d.when || d.when()), DAILY = DAILY_POOL[DAY % DAILY_POOL.length]; // only challenges this hunt can actually give you
 let dailyDone = (() => { try { const v = JSON.parse(localStorage.getItem('reedshot-daily')); return v && v.day === DAY && v.done; } catch (e) { return false; } })();
 function checkDaily(result) {
   if (dailyDone || !DAILY.test(result)) return 0;
@@ -3103,10 +3107,10 @@ function renderLog() {
   const c = $('logc'), esc = t => String(t).replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]));
   const hunts = huntLog.length, birdsAll = huntLog.reduce((a, h) => a + h.b, 0), shotsAll = huntLog.reduce((a, h) => a + h.sh, 0);
   let h = '<h2>Hunt log</h2>';
-  h += '<p class="stat">Best ' + esc(HUNT.label.toLowerCase()) + ' hunt ' + best.toLocaleString() + ' · Lifetime ' + lifetime.toLocaleString() + ' pts</p>';
+  h += '<p class="stat">Best ' + esc(HUNT_KEY === 'duck' ? 'duck' : HUNT.label.toLowerCase()) + ' hunt ' + best.toLocaleString() + ' · Lifetime ' + lifetime.toLocaleString() + ' pts</p>';
   if (FLY.includes(HUNT_KEY) && !ARC) h += '<p class="stat">Leg bands collected: ' + bands + '. About 1 bird in 20 wears one, and it is worth triple.</p>';
   if (topHunts.length) h += '<h3>Top ' + esc(HUNT.label.toLowerCase()) + ' hunts</h3>' + topHunts.map((e, i) => '<p class="stat" style="margin:4px 0;color:' + (i === 0 ? '#ffd166' : '#d9c8e6') + '">' + (i + 1) + '. ' + e.s.toLocaleString() + ' · ' + (ARC ? 'stage ' : 'round ') + e.r + ' · ' + esc(e.g || '') + (e.v ? ' · Veteran' : '') + ' · ' + esc(fmtDate(e.d)) + '</p>').join('');
-  h += '<p class="stat">' + hunts + (hunts === 1 ? ' hunt · ' : ' hunts · ') + birdsAll + ' birds · ' + (shotsAll ? Math.round(birdsAll / shotsAll * 100) : 0) + '% shooting · bag limit ' + BAG + ' a hunt</p>';
+  h += '<p class="stat">' + hunts + (hunts === 1 ? ' hunt · ' : ' hunts · ') + birdsAll + ' taken · ' + (shotsAll ? Math.round(birdsAll / shotsAll * 100) : 0) + '% shooting' + (ARC ? '' : ' · bag limit ' + BAG + ' a hunt') + '</p>';
   { const dAll = huntLog.reduce((a, e) => a + (e.dbl || 0), 0), cAll = huntLog.reduce((a, e) => a + (e.cl || 0), 0); if (dAll || cAll) h += '<p class="stat">' + dAll + ' doubles · ' + cAll + ' clean kills on big game</p>'; }
   h += '<p class="stat">Today\'s challenge: ' + esc(DAILY.text) + (dailyDone ? ' ✓ done' : ' (+3000)') + '</p>';
   h += '<h3>Badges</h3><div class="chips">' + BADGES.map(bd => '<span title="' + esc(bd.note) + '" style="display:inline-block;padding:8px 12px;border-radius:10px;font-weight:700;' + (badges[bd.id] ? 'background:#ffd166;color:#1d1430' : 'background:#2a2040;color:#8f80a8') + '">' + (badges[bd.id] ? '★ ' : '') + esc(bd.name) + '</span>').join('') + '</div>';
@@ -3130,8 +3134,8 @@ function renderLog() {
     for (const e of huntLog.slice(0, 12)) h += '<tr><td>' + esc(fmtDate(e.d)) + '</td><td>' + esc(e.c) + '</td><td>' + esc(e.g) + '</td><td>' + e.b + (e.res === 'limit' ? ' ✓' : '') + '</td><td>' + e.s.toLocaleString() + '</td></tr>';
     h += '</table>';
   }
-  h += '<h3>Veteran mode' + (VET ? ': on' : ': off') + '</h3><p class="stat">' + (ARC ? 'Stage clocks 20% shorter, one more to take, more wrong targets, game that stops for less time, 4 fewer rounds.' : 'Birds fly 15% faster, you need one more each round, and your belt holds 2 fewer shells.') + ' Every hit scores 50% more. It takes effect on your next hunt.</p><button class="alt" data-vet="1">' + (VET ? 'Turn Veteran off' : 'Turn Veteran on') + '</button>';
-  h += '<button class="close">Back to the marsh</button>';
+  h += '<h3>Veteran mode' + (VET ? ': on' : ': off') + '</h3><p class="stat">' + (ARC ? 'Stage clocks 20% shorter, one more to take, more wrong targets, game that stops for less time.' : 'Birds fly 15% faster, you need one more each round, and your belt holds 2 fewer shells.') + ' Every hit scores 50% more. It takes effect on your next hunt.</p><button class="alt" data-vet="1">' + (VET ? 'Turn Veteran off' : 'Turn Veteran on') + '</button>';
+  h += '<button class="close">Back to the hunt</button>';
   c.innerHTML = h;
 }
 function openLog() { audio(); renderLog(); $('log').classList.add('show'); }
@@ -3602,13 +3606,13 @@ addEventListener('keydown', e => { if (!isXR() && between() && !$('log').classLi
   b.textContent = 'Hunt: ' + HUNT.label; b.title = CONDS;
   const pick = { t: TOD_KEY, w: WEATHER, s: SEASON, h: HUNT_KEY };
   const row = (title, key, opts) => '<h3>' + title + '</h3><div class="chips">' + Object.entries(opts).map(([k, v]) => '<button class="alt' + (pick[key] === k ? ' on' : '') + '" data-k="' + key + '" data-v="' + k + '">' + (v.label || v) + '</button>').join('') + '</div>';
-  const render = () => { $('logc').innerHTML = '<h2>Set up the hunt</h2>' + row('Game', 'h', HUNTS) + row('Time of day', 't', TODS) + row('Weather', 'w', WEATHERS) + row('Season', 's', SEASONS) +
+  const render = () => { $('logc').innerHTML = '<h2>Set up the hunt</h2>' + row('Game', 'h', HUNTS) + row('Time of day', 't', TODS) + row('Weather', 'w', WEATHERS) + row('Season', 's', HUNTS[pick.h].season ? { [HUNTS[pick.h].season]: SEASONS[HUNTS[pick.h].season] + (HUNTS[pick.h].season === 'early' ? ' (spring, always for this hunt)' : ' (always for this hunt)') } : SEASONS) +
     '<p class="stat">Wind shoves birds sideways, so lead your shots. Rain and snow pull the fog in.</p><button class="go">Start this hunt</button>' +
     '<h3>Hunt with a friend</h3><div id="netbox"></div><button class="close alt">Close</button>'; renderNet(); };
   b.addEventListener('click', () => { audio(); render(); $('log').classList.add('show'); });
   $('log').addEventListener('click', e => {
     const c = e.target.closest?.('[data-k]');
-    if (c) { pick[c.dataset.k] = c.dataset.v; render(); return; }
+    if (c) { pick[c.dataset.k] = c.dataset.v; if (c.dataset.k === 'h' && HUNTS[c.dataset.v].season) pick.s = HUNTS[c.dataset.v].season; render(); return; }
     if (e.target.classList.contains('go')) { location.hash = [pick.t, pick.w, pick.s, pick.h].join('.'); location.reload(); }
   });
 }
@@ -3918,7 +3922,7 @@ async function netHost() {
   try {
     await loadPeer(); NET.role = 'host'; NET.code = Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[(Math.random() * 23) | 0]).join('');
     NET.status = 'waiting'; renderNet();
-    NET.peer = new Peer('reedshot-' + NET.code, peerOpts());
+    NET.peer = new window.Peer('reedshot-' + NET.code, peerOpts());
     NET.peer.on('error', netFail);
     NET.peer.on('connection', c => { if (NET.conn) return c.close(); wire(c); });
   } catch (e) { netFail(e); }
@@ -3926,7 +3930,7 @@ async function netHost() {
 async function netJoin(code) {
   try {
     await loadPeer(); NET.role = 'guest'; NET.code = code.toUpperCase().trim(); NET.status = 'joining'; renderNet();
-    NET.peer = new Peer(undefined, peerOpts());
+    NET.peer = new window.Peer(undefined, peerOpts());
     NET.peer.on('error', netFail);
     NET.peer.on('open', () => wire(NET.peer.connect('reedshot-' + NET.code, { reliable: true })));
   } catch (e) { netFail(e); }

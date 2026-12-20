@@ -19,6 +19,6 @@ Icons, app manifest and link preview use Blake's Reedshot art in `img/`.
 ## Updating
 The game is built in Claude. To update this site, replace `index.html` and the
 `tex/` folder with the newest build, run
-`python3 tools/add_site_head.py index.html` (adds the icons and link preview),
+`python3 tools/add_site_head.py index.html` (adds the app manifest and link preview),
 then push to `main`. GitHub Pages serves the
 `main` branch, root folder.
