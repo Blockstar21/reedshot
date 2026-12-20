@@ -1267,7 +1267,8 @@ function audio() {
   if (!ac) {
     try {
       ac = new (window.AudioContext || window.webkitAudioContext)();
-      const comp = ac.createDynamicsCompressor(); comp.threshold.value = -10; comp.ratio.value = 4; comp.connect(ac.destination);
+      const lim = ac.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12; lim.connect(ac.destination);
+      const comp = ac.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 4; comp.attack.value = 0.002; comp.release.value = 0.2; comp.connect(lim); // a limiter after it so a shot never clips
       master = ac.createGain(); master.gain.value = 0.6; master.connect(comp);
       noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -1317,6 +1318,24 @@ function quack(t, pan = 0, vol = 1, pitch = 1, wet = 0.25, len = 0.2) {
   for (const [f, qv, k] of [[950, 5, 1], [1700, 7, 0.7], [2900, 9, 0.3]]) { const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f * pitch; b.Q.value = qv; const kg = ac.createGain(); kg.gain.value = k; o.connect(b).connect(kg).connect(g); }
   g.connect(o2); o.start(t); o.stop(t + len + 0.05);
 }
+// a voiced animal sound: a buzzy throat shaped by mouth resonances, with a little wobble and breath, so it reads as an animal and not a beep
+function voice(t, dur, f0, f1, peak, pan = 0, forms = [[900, 4, 1], [1800, 6, 0.6]], wet = 0.3, vib = 0, breath = 0.15) {
+  const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  if (vib) { const lf = ac.createOscillator(); lf.frequency.value = vib; const lg = ac.createGain(); lg.gain.value = f0 * 0.05; lf.connect(lg).connect(o.frequency); lf.start(t); lf.stop(t + dur + 0.1); }
+  const g = ac.createGain(); env(g, t, Math.min(0.025, dur * 0.2), peak, dur);
+  for (const [f, q, k] of forms) { const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; const kg = ac.createGain(); kg.gain.value = k * 2.4; o.connect(b).connect(kg).connect(g); }
+  g.connect(out(pan, wet)); o.start(t); o.stop(t + dur + 0.1);
+  if (breath) noise(t, dur, forms[0][0] * 1.6, forms[0][0], peak * breath, pan, 'bandpass', wet, 1.5);
+}
+// a brass hunting horn out across the field: lips buzzing into a bell that brightens as it swells, a little vibrato, a long echo
+function hornNote(t, dur, f, vol, pan = 0) {
+  const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.96, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.05);
+  const vib = ac.createOscillator(); vib.frequency.value = 5.3; const vg = ac.createGain(); vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * 0.007, t + dur); vib.connect(vg).connect(o.frequency);
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.1; lp.frequency.setValueAtTime(f * 1.3, t); lp.frequency.linearRampToValueAtTime(f * 4.2, t + 0.07); lp.frequency.exponentialRampToValueAtTime(f * 2.4, t + dur);
+  const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.045); g.gain.setValueAtTime(vol * 0.85, t + dur * 0.75); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.1);
+  o.connect(lp).connect(g).connect(out(pan, 0.6)); o.start(t); vib.start(t); o.stop(t + dur + 0.2); vib.stop(t + dur + 0.2);
+  noise(t, 0.05, f * 3, f * 2, vol * 0.12, pan, 'bandpass', 0.3, 2); // breath at the mouthpiece
+}
 // panning and loudness from a world position relative to where the player faces
 function panOf(p) { const a = az(p.x, p.z) - viewYaw(); return Math.sin(a); }
 const near = p => Math.min(1, 9 / Math.max(3, Math.hypot(p.x, p.z)));
@@ -1325,18 +1344,36 @@ const S = {
     hushT = rand(4, 6.5); if (Math.random() < 0.65) flushSongbirds();
     if (!audio()) return; const t = ac.currentTime;
     if (GUN.id === 'rim22') { noise(t, 0.015, 9000, 4000, 0.5, 0, 'highpass', 0.1); noise(t, 0.18, 2400, 300, 0.35, 0, 'lowpass', 0.4); return; } // a .22 just pops
-    noise(t, 0.02, 12000, 5000, 1.0, 0, 'highpass', 0.2);      // supersonic crack
-    noise(t, 0.5, 3000, 80, 1.0, 0, 'lowpass', 0.9);          // muzzle blast
-    tone(t, 0.3, 110, 28, 1.0, 'sine', 0, 0.002, 0.3);         // chest thump
-    noise(t + 0.01, 1.4, 700, 90, 0.16, 0, 'lowpass', 1.2);    // rolling report across the marsh
+    const rifle = GUN.kind === 'bolt' || GUN.kind === 'lever' || GUN.id === 'double470';
+    const big = GUN.id === 'double470' || GUN.id === 'lever4570' || GUN.id === 'mag300' || GUN.id === 'tom', light = GUN.id === 'upland20' || GUN.id === 'varmint';
+    const body = big ? 1.15 : light ? 0.75 : 1, v = rand(0.92, 1.06); // no two shots exactly alike
+    if (rifle) {
+      noise(t, 0.012, 14000, 6000, 1.0 * v, 0, 'highpass', 0.15);                       // the bullet's sharp supersonic crack
+      noise(t, 0.3, 5200, 140, 0.95 * body * v, 0, 'lowpass', 0.7);                     // muzzle blast
+      tone(t, 0.25, big ? 95 : 120, 26, 0.9 * body, 'sine', 0, 0.002, 0.2);              // the punch in your chest
+      noise(t + rand(0.28, 0.4), 1.6, 600, 70, 0.2 * body, rand(-0.5, 0.5), 'lowpass', 1.4); // it echoes back off the tree line
+      noise(t + rand(0.7, 0.9), 1.2, 420, 60, 0.09 * body, rand(-0.8, 0.8), 'lowpass', 1.5);
+    } else {
+      noise(t, 0.018, 10000, 4000, 0.75 * v, 0, 'highpass', 0.2);                      // crack
+      noise(t, 0.5 * body, 2600, 70, 1.0 * body * v, 0, 'lowpass', 0.9);              // the boom of the shotgun
+      tone(t, 0.32, big ? 85 : light ? 130 : 105, 24, 0.95 * body, 'sine', 0, 0.002, 0.3); // chest thump
+      noise(t + 0.01, 1.4 * body, 700, 90, 0.16 * body, 0, 'lowpass', 1.2);           // rolling report across the marsh
+      noise(t + rand(0.35, 0.5), 1.1, 480, 70, 0.07 * body, rand(-0.6, 0.6), 'lowpass', 1.5);
+    }
   },
-  empty() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.025, 5000, 3000, 0.4, 0, 'bandpass', 0, 3); tone(t, 0.03, 1900, 1500, 0.1, 'square', 0, 0.002, 0); },
+  empty() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.012, 7000, 4000, 0.45, 0, 'bandpass', 0.02, 4); noise(t + 0.004, 0.03, 2600, 1800, 0.22, 0, 'bandpass', 0.02, 6); tone(t, 0.04, 3300, 3100, 0.025, 'triangle', 0, 0.001, 0); },
+  // a wrong animal: a low, flat call on the horn and a thud, instead of a buzzer
+  strike() { if (!audio()) return; const t = ac.currentTime; hornNote(t, 0.32, 196, 0.11); hornNote(t + 0.36, 0.6, 147, 0.1); noise(t, 0.12, 400, 120, 0.2, 0, 'lowpass', 0.2); },
+  // ten seconds left: two soft knocks on the stand's wooden rail
+  tick() { if (!audio()) return; const t = ac.currentTime; for (const d of [0, 0.32]) { tone(t + d, 0.06, 520, 260, 0.18, 'triangle', 0, 0.002, 0.25); noise(t + d, 0.04, 1600, 600, 0.12, 0, 'bandpass', 0.25, 2); } },
   open() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.04, 6000, 3500, 0.45, 0, 'bandpass', 0.05, 4); noise(t + 0.07, 0.1, 2400, 900, 0.4, 0, 'bandpass', 0.05, 3); },
   close() { if (!audio()) return; const t = ac.currentTime; tone(t, 0.09, 180, 70, 0.5, 'sine', 0, 0.002, 0.05); noise(t, 0.05, 6500, 2500, 0.55, 0, 'bandpass', 0.05, 4); },
   load() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.12, 1400, 500, 0.3, 0, 'bandpass', 0, 2); noise(t + 0.1, 0.03, 4200, 3000, 0.25, 0, 'bandpass', 0, 5); },
   eject() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.05, 3000, 1500, 0.3, 0, 'bandpass', 0, 3); for (const [d, v] of [[0.42, 0.07], [0.55, 0.04], [0.63, 0.025]]) tone(t + d, 0.06, 2900, 2700, v, 'sine', 0.2, 0.002, 0.1); },
   grab() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.07, 1100, 500, 0.22, 0, 'bandpass', 0, 2); },
-  hit(p) { if (!audio()) return; const t = ac.currentTime + 0.03, pn = panOf(p); noise(t, 0.12, 1800, 500, 0.35 * near(p), pn, 'bandpass', 0.2, 1.5); quack(t + 0.02, pn, 0.6 * near(p), 1.3, 0.3, 0.12); },
+  hit(p) { if (!audio()) return; const d = Math.hypot(p.x, p.z), t = ac.currentTime + Math.min(0.12, d / 340), pn = panOf(p); noise(t, 0.09, 2600, 700, 0.3 * near(p), pn, 'bandpass', 0.2, 1.4); noise(t, 0.06, 500, 150, 0.2 * near(p), pn, 'lowpass', 0.15); },
+  whop(p) { if (!audio()) return; const d = Math.hypot(p.x, p.z), t = ac.currentTime + Math.min(0.2, d / 340), pn = panOf(p), v = Math.max(0.4, near(p)); noise(t, 0.08, 900, 200, 0.45 * v, pn, 'lowpass', 0.35); tone(t, 0.09, 140, 60, 0.3 * v, 'sine', pn, 0.002, 0.3); noise(t + 0.01, 0.05, 2400, 1200, 0.12 * v, pn, 'bandpass', 0.35, 2); },
+  shatter(p) { if (!audio()) return; const t = ac.currentTime + 0.02, pn = panOf(p); noise(t, 0.05, 6000, 3000, 0.4, pn, 'bandpass', 0.3, 1.5); for (let i = 0; i < 6; i++) noise(t + 0.02 + Math.random() * 0.25, 0.02, rand(3000, 7000), 2000, rand(0.04, 0.1), pn + rand(-0.2, 0.2), 'bandpass', 0.4, 5); },
   call(p, vol = 1) { if (!audio()) return; const t = ac.currentTime + rand(0, 0.1), pn = panOf(p), n = 1 + (Math.random() * 3 | 0), pt = rand(0.9, 1.2); for (let i = 0; i < n; i++) quack(t + i * rand(0.17, 0.24), pn, vol * near(p) * (1 - i * 0.15), pt * (1 - i * 0.03)); },
   wings(p) { if (!audio()) return; const t = ac.currentTime, pn = panOf(p);
     // wing whistle and flutter of a flushing duck
@@ -1346,28 +1383,32 @@ const S = {
     s.connect(f).connect(g).connect(e).connect(out(pn, 0.2)); s.start(t, rand(0, 1)); lfo.start(t); s.stop(t + 1); lfo.stop(t + 1);
   },
   escape() { if (!audio()) return; const t = ac.currentTime; quack(t + 0.3, 0, 0.25, 1.1, 0.6); quack(t + 0.55, 0, 0.18, 1.05, 0.6); },
-  bark(p) { if (!audio()) return; const pn = panOf(p); for (let i = 0; i < 2; i++) { const t = ac.currentTime + i * 0.22; tone(t, 0.11, 520, 260, 0.28, 'sawtooth', pn, 0.004, 0.3); noise(t, 0.09, 1500, 600, 0.22, pn, 'bandpass', 0.3, 2); } },
+  bark(p) { if (!audio()) return; const pn = panOf(p); for (let i = 0; i < 2; i++) { const t = ac.currentTime + i * rand(0.2, 0.26), f = rand(400, 460); voice(t, 0.13, f, f * 0.55, 0.3, pn, [[700, 3, 1], [1500, 5, 0.7], [2600, 7, 0.3]], 0.3, 0, 0.5); noise(t, 0.05, 2200, 900, 0.14, pn, 'bandpass', 0.3, 2); } },
   sniff(p) { if (!audio()) return; const t = ac.currentTime; noise(t, 0.07, 2500, 1800, 0.1, panOf(p), 'bandpass', 0, 3); },
   whine(p) { if (!audio()) return; const t = ac.currentTime; tone(t, 0.35, 900, 1250, 0.07, 'sine', panOf(p), 0.04, 0.1); tone(t + 0.4, 0.3, 1100, 800, 0.06, 'sine', panOf(p), 0.04, 0.1); },
   whistle() { if (!audio()) return; const t = ac.currentTime; tone(t, 0.16, 1800, 2600, 0.12, 'sine', 0, 0.02, 0.3); tone(t + 0.22, 0.22, 2600, 1700, 0.12, 'sine', 0, 0.02, 0.3); },
   // the player's duck call: a descending "hail call" of five quacks
   hail() { if (!audio()) return; const t = ac.currentTime; [1.08, 1.04, 1.0, 0.96, 0.92].forEach((pt, i) => quack(t + i * 0.2, 0, 1.2 - i * 0.12, pt, 0.45, i < 4 ? 0.17 : 0.3)); },
   jingle(notes, step = 0.11, type = 'triangle', vol = 0.08) {
-    if (!audio()) return; const t = ac.currentTime + 0.05;
-    notes.forEach((n, i) => tone(t + i * step, step * 1.8, n, n * 0.998, vol, type, 0, 0.01, 0.3));
+    if (!audio()) return; const t = ac.currentTime + 0.05, hi = Math.max(...notes), k = hi > 700 ? Math.pow(2, -Math.ceil(Math.log2(hi / 700))) : 1, st = Math.max(0.14, step * 1.35);
+    notes.forEach((n, i) => hornNote(t + i * st, i === notes.length - 1 ? st * 3.2 : st * 0.95, n * k, Math.min(0.13, 0.06 + vol * 0.5)));
   }
 };
 S.roar = (p, sp, vol = 1) => { if (!audio()) return; const t = ac.currentTime, pn = panOf(p), big = sp?.name === 'Bigfoot', v = vol * Math.max(0.35, near(p));
-  tone(t, 1.1, big ? 160 : 120, big ? 90 : 70, 0.25 * v, 'sawtooth', pn, 0.08, 0.5); noise(t, 1.0, 700, 200, 0.22 * v, pn, 'bandpass', 0.5, 1.2); if (big) tone(t + 0.2, 1.4, 420, 260, 0.08 * v, 'triangle', pn, 0.2, 0.7); };
-S.bugle = (p, vol = 1) => { if (!audio()) return; const t = ac.currentTime, pn = p ? panOf(p) : 0, v = vol * (p ? near(p) : 1); tone(t, 0.5, 300, 900, 0.06 * v, 'sawtooth', pn, 0.1, 0.6); tone(t + 0.5, 1.2, 1500, 1650, 0.07 * v, 'sine', pn, 0.1, 0.7); tone(t + 1.7, 0.4, 900, 300, 0.05 * v, 'sawtooth', pn, 0.05, 0.6); for (let i = 0; i < 3; i++) tone(t + 2.2 + i * 0.25, 0.15, 220, 180, 0.05 * v, 'sawtooth', pn, 0.01, 0.4); };
-S.grunt = () => { if (!audio()) return; const t = ac.currentTime; for (let i = 0; i < 3; i++) { tone(t + i * 0.45, 0.25, 140, 110, 0.12, 'sawtooth', 0, 0.02, 0.3); noise(t + i * 0.45, 0.22, 500, 250, 0.06, 0, 'lowpass', 0.2); } };
+  voice(t, 1.1, big ? 150 : 110, big ? 85 : 65, 0.4 * v, pn, [[380, 2.5, 1], [900, 3, 0.6], [1800, 4, 0.25]], 0.5, 7, 0.8); noise(t, 1.0, 700, 200, 0.18 * v, pn, 'bandpass', 0.5, 1.2); if (big) voice(t + 0.2, 1.4, 360, 220, 0.16 * v, pn, [[700, 3, 1], [1400, 4, 0.5]], 0.7, 5, 0.4); }; // a ragged, throaty bellow
+S.bugle = (p, vol = 1) => { if (!audio()) return; const t = ac.currentTime, pn = p ? panOf(p) : 0, v = vol * (p ? near(p) : 1);
+  voice(t, 0.5, 260, 820, 0.1 * v, pn, [[600, 3, 1], [1300, 4, 0.5]], 0.6, 0, 0.3);                      // the low growl rising
+  tone(t + 0.45, 1.2, 1480, 1640, 0.06 * v, 'sine', pn, 0.1, 0.8); noise(t + 0.45, 1.2, 1700, 1500, 0.04 * v, pn, 'bandpass', 0.8, 8); // into an airy whistle
+  voice(t + 1.65, 0.45, 860, 280, 0.09 * v, pn, [[700, 3, 1], [1500, 4, 0.5]], 0.6, 0, 0.3);           // dropping back down
+  for (let i = 0; i < 3; i++) voice(t + 2.2 + i * rand(0.22, 0.28), 0.14, 200, 170, 0.1 * v, pn, [[400, 3, 1], [900, 4, 0.5]], 0.4, 0, 0.5); }; // and the grunts
+S.grunt = () => { if (!audio()) return; const t = ac.currentTime; for (let i = 0; i < 3; i++) { const d = t + i * rand(0.42, 0.52); voice(d, 0.24, 130, 100, 0.22, 0, [[350, 3, 1], [800, 4, 0.5]], 0.3, 0, 0.4); } };
 // a box call: raspy two-note yelps
-S.yelp = () => { if (!audio()) return; const t = ac.currentTime; for (let i = 0; i < 6; i++) { const d = t + i * 0.24; tone(d, 0.07, 1250, 1050, 0.06, 'square', 0, 0.005, 0.3); tone(d + 0.07, 0.12, 760, 700, 0.07, 'square', 0, 0.005, 0.3); noise(d, 0.18, 2600, 1400, 0.04, 0, 'bandpass', 0.3, 3); } };
+S.yelp = () => { if (!audio()) return; const t = ac.currentTime; for (let i = 0; i < 6; i++) { const d = t + i * rand(0.22, 0.26); voice(d, 0.07, 1300, 1100, 0.1, 0, [[1200, 6, 1], [2500, 8, 0.5]], 0.3, 0, 0.6); voice(d + 0.07, 0.13, 780, 700, 0.12, 0, [[800, 5, 1], [1700, 7, 0.5]], 0.3, 0, 0.6); noise(d, 0.2, 3200, 1800, 0.05, 0, 'bandpass', 0.3, 2); } }; // chalk on wood: rasp and squeal
 // a gobbler answering: a fast rolling warble that drops away
 S.gobble = (p, vol = 1) => { if (!audio()) return; const t = ac.currentTime + 0.05, pn = p ? panOf(p) : rand(-0.6, 0.6), v = vol * (p ? Math.max(0.3, near(p)) : 0.7);
-  for (let i = 0; i < 14; i++) { const f = 820 - i * 18 + Math.sin(i * 2.1) * 160; tone(t + i * 0.055, 0.05, f, f * 0.7, 0.08 * v * (1 - i / 18), 'sawtooth', pn, 0.004, 0.55); }
+  for (let i = 0; i < 14; i++) { const f = 640 - i * 14 + Math.sin(i * 2.1) * 120; voice(t + i * 0.055, 0.06, f, f * 0.72, 0.14 * v * (1 - i / 18), pn, [[700, 4, 1], [1500, 6, 0.6], [2600, 8, 0.25]], 0.55, 0, 0.2); }
   noise(t, 0.8, 1600, 700, 0.03 * v, pn, 'bandpass', 0.55, 2); };
-S.distress = () => { if (!audio()) return; const t = ac.currentTime; for (let i = 0; i < 6; i++) tone(t + i * 0.32, 0.26, 1900 + rand(-200, 200), 1100, 0.07, 'sawtooth', 0, 0.01, 0.4); };
+S.distress = () => { if (!audio()) return; const t = ac.currentTime; for (let i = 0; i < 6; i++) { const f = 1800 + rand(-200, 200); voice(t + i * rand(0.29, 0.35), 0.26, f, f * 0.62, 0.12, 0, [[1700, 4, 1], [3000, 6, 0.4]], 0.4, 9, 0.4); } }; // a cottontail in distress, through a mouth call
 S.knock = () => { if (!audio()) return; const t = ac.currentTime; for (const d of [0, 0.9, 1.25]) { tone(t + d, 0.09, 420, 180, 0.3, 'triangle', 0, 0.002, 0.9); noise(t + d, 0.06, 1200, 400, 0.2, 0, 'bandpass', 0.9, 2); } setTimeout(() => { if (state === 'ready' || state === 'luring') { const t2 = ac.currentTime, pn = rand(-1, 1); for (const d of [0, 0.8]) tone(t2 + d, 0.09, 380, 170, 0.12, 'triangle', pn, 0.002, 1); } }, 2600); };
 S.splash = p => { if (!audio()) return; const t = ac.currentTime, pn = panOf(p); noise(t, 0.35, 1800, 300, 0.3, pn, 'lowpass', 0.3); noise(t + 0.04, 0.5, 4200, 1200, 0.09, pn, 'bandpass', 0.3, 1); };
 S.thump = () => { if (!audio()) return; const t = ac.currentTime; tone(t, 0.12, 60, 40, 0.25, 'sine', 0, 0.005, 0); tone(t + 0.16, 0.1, 55, 38, 0.18, 'sine', 0, 0.005, 0); };
@@ -2245,10 +2286,10 @@ function maybeOldBird(a, r, incoming) {
   setTimeout(() => { if (isLive(b)) { hint('Here comes ' + name + '! Two hits to bring him down'); S.jingle?.([294, 370, 440, 587], 0.12, 'triangle', 0.16); } }, 400);
 }
 function birdVoice(sp, p, vol = 1) {
-  if (sp.voice === 'caw') { if (!audio()) return; const t = ac.currentTime, pn = panOf(p); for (let k = 0; k < 3; k++) { tone(t + k * 0.32, 0.2, 640, 430, 0.06 * vol * near(p), 'sawtooth', pn, 0.01, 0.4); noise(t + k * 0.32, 0.18, 1800, 900, 0.03 * vol, pn, 'bandpass', 0.3, 2); } return; }
-  if (sp.voice === 'cackle') { if (!audio()) return; const t = ac.currentTime + rand(0, 0.05), pn = panOf(p), v = 0.07 * vol * near(p); tone(t, 0.11, 1250, 950, v, 'sawtooth', pn, 0.005, 0.35); tone(t + 0.16, 0.12, 1300, 900, v * 1.1, 'sawtooth', pn, 0.005, 0.35); for (let i = 0; i < 4; i++) tone(t + 0.36 + i * 0.09, 0.05, 1100, 900, v * 0.5, 'sawtooth', pn, 0.004, 0.3); return; }
+  if (sp.voice === 'caw') { if (!audio()) return; const t = ac.currentTime, pn = panOf(p); for (let k = 0; k < 3; k++) voice(t + k * rand(0.3, 0.36), 0.22, 560, 420, 0.13 * vol * near(p), pn, [[1100, 4, 1], [1900, 6, 0.7], [3000, 8, 0.3]], 0.4, 0, 0.6); return; }
+  if (sp.voice === 'cackle') { if (!audio()) return; const t = ac.currentTime + rand(0, 0.05), pn = panOf(p), v = 0.14 * vol * near(p), forms = [[1300, 5, 1], [2600, 7, 0.5]]; voice(t, 0.12, 1150, 900, v, pn, forms, 0.35, 0, 0.4); voice(t + 0.16, 0.13, 1200, 880, v * 1.1, pn, forms, 0.35, 0, 0.4); for (let i = 0; i < 4; i++) voice(t + 0.36 + i * 0.09, 0.05, 1000, 850, v * 0.5, pn, forms, 0.3, 0, 0.4); noise(t + 0.3, 0.7, 900, 300, 0.12 * vol * near(p), pn, 'lowpass', 0.3); return; } // the cackle, then the roar of his wings
   if (sp.voice === 'honk') { if (!audio()) return; const t = ac.currentTime + rand(0, 0.15), pn = panOf(p), v = 0.9 * vol * near(p); quack(t, pn, v, 0.5, 0.35, 0.16); quack(t + 0.2, pn, v * 1.1, 0.62, 0.35, 0.3); if (Math.random() < 0.5) quack(t + 0.62, pn, v * 0.8, 0.58, 0.35, 0.26); return; }
-  if (sp.voice === 'coo') { if (!audio()) return; const t = ac.currentTime + rand(0, 0.2), pn = panOf(p); [[0, 0.35, 520, 560], [0.45, 0.5, 600, 480], [1.05, 0.3, 460, 440], [1.4, 0.3, 450, 430]].forEach(([d, l, f0, f1]) => tone(t + d, l, f0, f1, 0.05 * vol * near(p), 'sine', pn, 0.06, 0.4)); return; }
+  if (sp.voice === 'coo') { if (!audio()) return; const t = ac.currentTime + rand(0, 0.2), pn = panOf(p); [[0, 0.35, 520, 560], [0.45, 0.5, 600, 480], [1.05, 0.3, 460, 440], [1.4, 0.3, 450, 430]].forEach(([d, l, f0, f1]) => voice(t + d, l, f0, f1, 0.06 * vol * near(p), pn, [[f0, 3, 1], [f0 * 2, 6, 0.15]], 0.4, 0, 0.3)); return; }
   if (sp.voice === 'bob') { if (!audio()) return; const t = ac.currentTime + rand(0, 0.15), pn = panOf(p); tone(t, 0.12, 1500, 1600, 0.05 * vol * near(p), 'sine', pn, 0.01, 0.3); tone(t + 0.25, 0.3, 1600, 2800, 0.06 * vol * near(p), 'sine', pn, 0.01, 0.3); return; }
   S.call(p, vol);
 }
@@ -2598,7 +2639,7 @@ function updateRocks(dt) {
     r.rotation.x += u.spin.x * dt; r.rotation.y += u.spin.y * dt; r.rotation.z += u.spin.z * dt;
     if (r.position.distanceTo(head) < 0.7 || u.t > u.T + 0.15) {
       scene.remove(r); rocks.splice(i, 1);
-      if (r.position.distanceTo(head) < 1.6) { if (state === 'stage') arc.t = Math.max(1, arc.t - 3); hint('A rock hit the stand! -3 seconds'); S.hit?.(r.position); haptic(hands.gun, 0.9, 140); haptic(hands.load, 0.9, 140); burst(r.position, [0x6e675c, 0x8a8273, 0x4a443c], 8, 2); arc.combo = 0; drawBoard(); }
+      if (r.position.distanceTo(head) < 1.6) { if (state === 'stage') arc.t = Math.max(1, arc.t - 3); hint('A rock hit the stand! -3 seconds'); S.whop?.(r.position); haptic(hands.gun, 0.9, 140); haptic(hands.load, 0.9, 140); burst(r.position, [0x6e675c, 0x8a8273, 0x4a443c], 8, 2); arc.combo = 0; drawBoard(); }
     } else if (r.position.y < 0) { scene.remove(r); rocks.splice(i, 1); }
   }
 }
@@ -2607,7 +2648,7 @@ function shootRocks(origin, dir) {
   for (const r of rocks) { const to = r.position.clone().sub(origin), along = to.dot(dir); if (along < 0) continue; const off = to.addScaledVector(dir, -along).length(); if (off < 0.5 && along < bd) { bd = along; best = r; } }
   if (!best) return false;
   rocks.splice(rocks.indexOf(best), 1); scene.remove(best); score += 750;
-  burst(best.position, [0x6e675c, 0x8a8273, 0x4a443c, 0xb0a894], 16, 3.2); S.hit?.(best.position); popText(best.position.clone().setY(best.position.y + 0.5), 'Rock smashed +750', '#d8d0c0');
+  burst(best.position, [0x6e675c, 0x8a8273, 0x4a443c, 0xb0a894], 16, 3.2); S.shatter?.(best.position); popText(best.position.clone().setY(best.position.y + 0.5), 'Rock smashed +750', '#d8d0c0');
   return true;
 }
 function shootClays(origin, dir) {
@@ -2616,7 +2657,7 @@ function shootClays(origin, dir) {
   for (const c of clays) { const to = c.position.clone().sub(origin), along = to.dot(dir); if (along < 0) continue; const off = to.addScaledVector(dir, -along).length(); if (off < 0.55 * GUN.spread * (GUN.kind === 'double' && !BIG ? 1.3 : 1) && along < bd) { bd = along; best = c; } }
   if (!best) return false;
   clays.splice(clays.indexOf(best), 1); scene.remove(best); bonus.hit++; score += 500;
-  burst(best.position, [0xff6a1a, 0xff8a3d, 0x2a1a10], 18, 3.5); S.hit(best.position); popText(best.position.clone().setY(best.position.y + 0.6), '+500', '#ffb46a');
+  burst(best.position, [0xff6a1a, 0xff8a3d, 0x2a1a10], 18, 3.5); S.shatter(best.position); popText(best.position.clone().setY(best.position.y + 0.6), '+500', '#ffb46a');
   if (audio()) { const t = ac.currentTime; noise(t, 0.18, 5200, 1800, 0.3, panOf(best.position), 'bandpass', 0.2, 2); }
   drawBoard(); return true;
 }
@@ -2899,8 +2940,9 @@ function animalVoice(sp, p) {
   const t = ac.currentTime, pn = panOf(p);
   if (sp.danger && sp.gait !== 'biped') { if (Math.random() < 0.5) S.roar(p, sp, 0.35); }
   else if (sp.name.includes('elk') && Math.random() < 0.6) S.bugle(p, 0.5);
-  else if (sp.gait === 'fowl') { if (sp.fan) S.gobble(p, 0.6); else for (let i = 0; i < 3; i++) tone(t + i * 0.3, 0.1, 900, 760, 0.04 * near(p), 'square', pn, 0.005, 0.4); }
-  else if (sp.name === 'Coyote') { for (let i = 0; i < 3; i++) tone(t + i * 0.35, 0.3, 700 + i * 120, 1300 - i * 80, 0.04 * near(p), 'sine', pn, 0.05, 0.6); }
+  else if (sp.gait === 'fowl') { if (sp.fan) S.gobble(p, 0.6); else for (let i = 0; i < 3; i++) { voice(t + i * rand(0.28, 0.34), 0.06, 950, 800, 0.08 * near(p), pn, [[1000, 5, 1], [2100, 7, 0.4]], 0.4, 0, 0.5); } }
+  else if (sp.name === 'Coyote') { for (let i = 0; i < 3; i++) voice(t + i * rand(0.15, 0.2), 0.12, 900 + i * 150, 1300, 0.07 * near(p), pn, [[1200, 5, 1], [2400, 7, 0.4]], 0.6, 0, 0.2); voice(t + 0.62, 1.1, 700, 1050, 0.07 * near(p), pn, [[1000, 5, 1], [2000, 7, 0.4]], 0.7, 6, 0.1); } // yips, then a howl
+  else if (sp.gait === 'walk') noise(t, 0.35, 1400, 500, 0.12 * near(p), pn, 'bandpass', 0.4, 1.2); // a deer or elk blows through its nose
   else noise(t, 0.25, 900, 300, 0.05 * near(p), pn, 'lowpass', 0.4);
 }
 // night hunts: a gun-mounted light, steered by your aim (on the gun hand in VR)
@@ -3317,7 +3359,7 @@ function arcHit(b, who) {
   const p = b.g.position, dist = Math.hypot(p.x, p.z);
   if (b.role === 'wrong') {
     arc.strikes++; arc.combo = 0; score = Math.max(0, score - 1000); b.state = 'hit'; b.t = 0; b.fallSide = 1;
-    S.empty(); popText(p.clone().setY(2.4), 'Wrong target! -1000', '#ff7a6a');
+    S.strike(); popText(p.clone().setY(2.4), 'Wrong target! -1000', '#ff7a6a');
     hint('Strike ' + arc.strikes + ' of 3: ' + ARC_SET.noun + ' only');
     if (arc.strikes >= 3) { hitsRound = -1; setMsg('Three strikes', 'The game warden pulled your tag'); for (const c of birds) if (isLive(c)) flee(c); state = 'wave'; waveT = 99; setTimeout(() => { if (state !== 'over') gameOver(); }, 1800); }
     drawBoard(); return true;
@@ -3325,7 +3367,7 @@ function arcHit(b, who) {
   if (b.role === 'bonus') {
     arc.combo++; arc.bestCombo = Math.max(arc.bestCombo, arc.combo);
     const pts = Math.round(600 * (1 + Math.min(arc.combo, 4) * 0.25)); score += pts; b.state = 'hit'; b.t = 0; b.fallSide = 1;
-    S.hit(p); popText(p.clone().setY(1.6), 'Bonus +' + pts, '#9fe8ff'); drawBoard(); return true;
+    S.whop(p); popText(p.clone().setY(1.6), 'Bonus +' + pts, '#9fe8ff'); drawBoard(); return true;
   }
   return false;
 }
@@ -3353,7 +3395,7 @@ function hitBird(b, who, pt) {
     burst(b.g.position.clone().setY(0.6 * b.g.scale.y), [0x6a1a12, 0x8a6a4a, 0x4a3a2a], 10, 2);
     if (BIG) woundMark(b, pt);
     if (b.hp > 0) {
-      S.hit(b.g.position); popText(b.g.position.clone().setY(2), b.zone === 'rear' ? 'Too far back! Shoot again' : 'Hit! Shoot again', '#ffb4a0'); b.g.rotation.z = (Math.random() < 0.5 ? -1 : 1) * 0.25; setTimeout(() => { if (b.g) b.g.rotation.z = 0; }, 160); // flinch
+      S.whop(b.g.position); popText(b.g.position.clone().setY(2), b.zone === 'rear' ? 'Too far back! Shoot again' : 'Hit! Shoot again', '#ffb4a0'); b.g.rotation.z = (Math.random() < 0.5 ? -1 : 1) * 0.25; setTimeout(() => { if (b.g) b.g.rotation.z = 0; }, 160); // flinch
       if (b.sp.danger) { b.state = 'charge'; S.roar(b.g.position, b.sp); hint(b.sp.name + ' is charging the stand!'); } else { b.state = 'run'; b.dest = b.dest || V3(); b.dest.fleeing = false; }
       return;
     }
@@ -3408,7 +3450,7 @@ function hitBird(b, who, pt) {
   bag++; bagBy[b.sp.name] = (bagBy[b.sp.name] || 0) + 1; recordTrophy(b.sp);
   if (!ARC && bag >= BAG && state !== 'over') setTimeout(() => { if (state !== 'over') limitOut(); }, 900);
   burst(b.g.position, [b.sp.body, b.sp.wing, 0xfff4e6], 16, 3.2);
-  S.hit(b.g.position); popText(b.g.position.clone().setY(Math.max(b.g.position.y, 1.5)), '+' + pts + who);
+  (b.ground ? S.whop : S.hit)(b.g.position); popText(b.g.position.clone().setY(Math.max(b.g.position.y, 1.5)), '+' + pts + who);
   if (NET.role === 'host') netSend({ t: 'hit', g: b.ground ? 1 : 0, dbl: who ? dbl : 0, p: b.g.position.toArray(), txt: '+' + pts + (who ? '' : ' partner'), c: [b.sp.body, b.sp.wing] });
 }
 // a shot from the guest, tested against the host's birds
@@ -3972,7 +4014,7 @@ function onNet(m) {
   } else {
     if (m.t === 'hello' && m.h !== location.hash) { location.hash = m.h; location.reload(); return; }
     if (m.t === 'msg') setMsg(...m.l);
-    if (m.t === 'hit') { const p = V3(...m.p); burst(p, [...m.c, 0xfff4e6], 16, 3.2); if (!m.g) featherPuff(p, [m.c[0], m.c[1], 0xf4efe6]); S.hit(p); popText(p, m.txt); if (m.dbl) popText(p.clone().setY(p.y + 0.6), 'Double! +' + m.dbl, '#9fe8ff'); }
+    if (m.t === 'hit') { const p = V3(...m.p); burst(p, [...m.c, 0xfff4e6], 16, 3.2); if (!m.g) featherPuff(p, [m.c[0], m.c[1], 0xf4efe6]); (m.g ? S.whop : S.hit)(p); popText(p, m.txt); if (m.dbl) popText(p.clone().setY(p.y + 0.6), 'Double! +' + m.dbl, '#9fe8ff'); }
     if (m.t === 'pshot') { S.shot(partnerHead()); if (P) { const mz = P.gun.localToWorld(V3(0, 0, -0.65)); flash(mz); smoke(mz, V3(0, 0, -1).applyQuaternion(P.g.quaternion)); } }
   }
 }
