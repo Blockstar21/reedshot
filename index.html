@@ -140,6 +140,8 @@ const HUNTS = {
 };
 const HUNT_KEY = HUNTS[HASH[3]] ? HASH[3] : 'duck', HUNT = HUNTS[HUNT_KEY];
 const BIG = HUNT.kind === 'big', GROUND = HUNT.kind !== 'bird';
+// walk-up upland hunts: you and Scout walk the field together, he hunts the cover, points, and holds until you flush
+const WALK = (HUNT_KEY === 'quail' || HUNT_KEY === 'pheasant') && HASH[4] !== 'stand';
 
 const TOD_KEY = TODS[HASH[0]] ? HASH[0] : 'dusk';
 const TOD = TODS[TOD_KEY], FOGGY = TOD_KEY === 'fog';
@@ -170,7 +172,7 @@ function seasonTint(c) {
 }
 const windU = { value: WINDY ? 2.2 : 1 }, windLean = { value: 0 };
 let windNow = 0;
-{ const sub = document.getElementById('sub'); if (sub && HUNT_KEY !== 'duck') sub.textContent = HUNT.stand ? 'Timed stages from a tree stand. Game bursts out of the timber, runs, freezes and bolts. Take your quota before the clock runs out, keep your streak going, and never shoot the wrong animal.' : HUNT_KEY === 'turkey' ? 'Timed stages on the ground at the edge of a spring field. Gobblers strut in with their tails fanned. Take the bearded toms, let the hens walk by, and work the box call to bring one in close. A head shot scores 50% more.' : HUNT.flight === 'pass' ? 'A 360° dove shoot over the marsh. Doves come fast from any direction, so swing through and lead them.' : 'Send Scout, your Boykin spaniel, into the cover to flush ' + (HUNT_KEY === 'rabbit' ? 'rabbits. They bolt across the clearing.' : HUNT_KEY === 'pheasant' ? 'roosters. They cackle, climb steeply and sail away. Let the plain brown hens go.' : 'a covey. Quail burst low and fast.'); if (sub && HUNT_KEY === 'duck') sub.textContent = sub.textContent.replace('dusk marsh', TOD_KEY === 'fog' ? 'foggy morning marsh' : TOD_KEY === 'sunrise' ? 'sunrise marsh' : 'dusk marsh'); }
+{ const sub = document.getElementById('sub'); if (sub && HUNT_KEY !== 'duck') sub.textContent = HUNT.stand ? 'Timed stages from a tree stand. Game bursts out of the timber, runs, freezes and bolts. Take your quota before the clock runs out, keep your streak going, and never shoot the wrong animal.' : WALK ? (HUNT_KEY === 'pheasant' ? 'Walk the field with Scout. Send him ahead to hunt the cover: when he winds a rooster he locks up on point and holds until you flush. Let the hens go.' : 'Walk the field with Scout. Send him ahead to hunt the cover: when he winds a covey he locks up on point and holds until you flush. Singles that get away can be found again.') : HUNT_KEY === 'turkey' ? 'Timed stages on the ground at the edge of a spring field. Gobblers strut in with their tails fanned. Take the bearded toms, let the hens walk by, and work the box call to bring one in close. A head shot scores 50% more.' : HUNT.flight === 'pass' ? 'A 360° dove shoot over the marsh. Doves come fast from any direction, so swing through and lead them.' : 'Send Scout, your Boykin spaniel, into the cover to flush ' + (HUNT_KEY === 'rabbit' ? 'rabbits. They bolt across the clearing.' : HUNT_KEY === 'pheasant' ? 'roosters. They cackle, climb steeply and sail away. Let the plain brown hens go.' : 'a covey. Quail burst low and fast.'); if (sub && HUNT_KEY === 'duck') sub.textContent = sub.textContent.replace('dusk marsh', TOD_KEY === 'fog' ? 'foggy morning marsh' : TOD_KEY === 'sunrise' ? 'sunrise marsh' : 'dusk marsh'); }
 
 // ---------- renderer / scene ----------
 const QUEST = /OculusBrowser|Quest|Pico|VR/i.test(navigator.userAgent);
@@ -1337,8 +1339,10 @@ function hornNote(t, dur, f, vol, pan = 0) {
   noise(t, 0.05, f * 3, f * 2, vol * 0.12, pan, 'bandpass', 0.3, 2); // breath at the mouthpiece
 }
 // panning and loudness from a world position relative to where the player faces
-function panOf(p) { const a = az(p.x, p.z) - viewYaw(); return Math.sin(a); }
-const near = p => Math.min(1, 9 / Math.max(3, Math.hypot(p.x, p.z)));
+function panOf(p) { const a = az(p.x - ORG.x, p.z - ORG.z) - viewYaw(); return Math.sin(a); }
+const ORG = V3(); // where you stand: the middle of the blind, or wherever you've walked to on a walk-up hunt
+const fromYou = p => Math.hypot(p.x - ORG.x, p.z - ORG.z);
+const near = p => Math.min(1, 9 / Math.max(3, fromYou(p)));
 const S = {
   shot() {
     hushT = rand(4, 6.5); if (Math.random() < 0.65) flushSongbirds();
@@ -1371,8 +1375,8 @@ const S = {
   load() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.12, 1400, 500, 0.3, 0, 'bandpass', 0, 2); noise(t + 0.1, 0.03, 4200, 3000, 0.25, 0, 'bandpass', 0, 5); },
   eject() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.05, 3000, 1500, 0.3, 0, 'bandpass', 0, 3); for (const [d, v] of [[0.42, 0.07], [0.55, 0.04], [0.63, 0.025]]) tone(t + d, 0.06, 2900, 2700, v, 'sine', 0.2, 0.002, 0.1); },
   grab() { if (!audio()) return; const t = ac.currentTime; noise(t, 0.07, 1100, 500, 0.22, 0, 'bandpass', 0, 2); },
-  hit(p) { if (!audio()) return; const d = Math.hypot(p.x, p.z), t = ac.currentTime + Math.min(0.12, d / 340), pn = panOf(p); noise(t, 0.09, 2600, 700, 0.3 * near(p), pn, 'bandpass', 0.2, 1.4); noise(t, 0.06, 500, 150, 0.2 * near(p), pn, 'lowpass', 0.15); },
-  whop(p) { if (!audio()) return; const d = Math.hypot(p.x, p.z), t = ac.currentTime + Math.min(0.2, d / 340), pn = panOf(p), v = Math.max(0.4, near(p)); noise(t, 0.08, 900, 200, 0.45 * v, pn, 'lowpass', 0.35); tone(t, 0.09, 140, 60, 0.3 * v, 'sine', pn, 0.002, 0.3); noise(t + 0.01, 0.05, 2400, 1200, 0.12 * v, pn, 'bandpass', 0.35, 2); },
+  hit(p) { if (!audio()) return; const d = fromYou(p), t = ac.currentTime + Math.min(0.12, d / 340), pn = panOf(p); noise(t, 0.09, 2600, 700, 0.3 * near(p), pn, 'bandpass', 0.2, 1.4); noise(t, 0.06, 500, 150, 0.2 * near(p), pn, 'lowpass', 0.15); },
+  whop(p) { if (!audio()) return; const d = fromYou(p), t = ac.currentTime + Math.min(0.2, d / 340), pn = panOf(p), v = Math.max(0.4, near(p)); noise(t, 0.08, 900, 200, 0.45 * v, pn, 'lowpass', 0.35); tone(t, 0.09, 140, 60, 0.3 * v, 'sine', pn, 0.002, 0.3); noise(t + 0.01, 0.05, 2400, 1200, 0.12 * v, pn, 'bandpass', 0.35, 2); },
   shatter(p) { if (!audio()) return; const t = ac.currentTime + 0.02, pn = panOf(p); noise(t, 0.05, 6000, 3000, 0.4, pn, 'bandpass', 0.3, 1.5); for (let i = 0; i < 6; i++) noise(t + 0.02 + Math.random() * 0.25, 0.02, rand(3000, 7000), 2000, rand(0.04, 0.1), pn + rand(-0.2, 0.2), 'bandpass', 0.4, 5); },
   call(p, vol = 1) { if (!audio()) return; const t = ac.currentTime + rand(0, 0.1), pn = panOf(p), n = 1 + (Math.random() * 3 | 0), pt = rand(0.9, 1.2); for (let i = 0; i < n; i++) quack(t + i * rand(0.17, 0.24), pn, vol * near(p) * (1 - i * 0.15), pt * (1 - i * 0.03)); },
   wings(p) { if (!audio()) return; const t = ac.currentTime, pn = panOf(p);
@@ -1958,7 +1962,7 @@ function dogRun(target, speed, next) { dog.mode = 'run'; dog.target.copy(target)
 function dogUpdate(dt) {
   const d = dog, p = d.g.position;
   d.t += dt;
-  const inReeds = Math.hypot(p.x, p.z) > GRASS_IN - 0.3;
+  const inReeds = WALK ? !!dog.pointing || fromYou(p) > 9 : Math.hypot(p.x, p.z) > GRASS_IN - 0.3; // the marker over his head shows where he is out in the field
   d.pin.visible = d.g.visible && inReeds;
   d.pin.rotation.y += dt * 3; d.pin.position.y = 1.9 + Math.sin(d.t * 4) * 0.08;
   let wag = 8, legA = 0, bob = 0;
@@ -2060,7 +2064,7 @@ function snapTurn(dir) {
   applyXRRef(); S.grab();
 }
 function moveTo(i) {
-  audio(); if (HUNT.stand) return hint('You are up in the tree stand for this hunt'); spotIdx = (i + SPOTS.length) % SPOTS.length; const [x, z] = SPOTS[spotIdx].p;
+  audio(); if (HUNT.stand) return hint('You are up in the tree stand for this hunt'); if (WALK) return hint('Walk the field: W on a keyboard, the left stick in VR'); spotIdx = (i + SPOTS.length) % SPOTS.length; const [x, z] = SPOTS[spotIdx].p;
   const go = () => {
     PLAYER.set(x, 0, z);
     camera.position.set(x, 1.6 + PLAYER.y, z);
@@ -2070,6 +2074,129 @@ function moveTo(i) {
   if (isXR()) { go(); return; }
   const f = document.createElement('div'); f.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity .25s;pointer-events:none;z-index:8'; document.body.appendChild(f);
   requestAnimationFrame(() => { f.style.opacity = 1; setTimeout(() => { go(); f.style.opacity = 0; setTimeout(() => f.remove(), 300); }, 260); });
+}
+// ---------- walk-up field: patches of cover out past the reeds, some holding birds, most not ----------
+const FIELD_R = 60, PATCHES = [];
+const clampField = v => { const r = Math.hypot(v.x, v.z); if (r > FIELD_R) { v.x *= FIELD_R / r; v.z *= FIELD_R / r; } return v; };
+if (WALK) {
+  for (let tries = 0; PATCHES.length < 18 && tries < 400; tries++) {
+    const p = polar(rand(0, Math.PI * 2), Math.sqrt(rand(16 * 16, 55 * 55)));
+    if (PATCHES.some(q => q.p.distanceTo(p) < 9)) continue;
+    PATCHES.push({ p, r: rand(1.4, 2.6), n: 0, ignoreT: 0 });
+  }
+  // the cover itself: knee-high clumps of grass, broomsedge and weeds, all in one instanced batch
+  const per = LOW ? 70 : 120, cover = new THREE.InstancedMesh(bladeGeo, grassMat, PATCHES.length * per);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = V3(), c = new THREE.Color();
+  const cols = [0xb39a52, 0xc9ab62, 0x9a8a48, 0x8a7a40, 0xd2b878, 0x7d8740, 0xa48d48];
+  let k = 0;
+  for (const pt of PATCHES) for (let i = 0; i < per; i++) {
+    const a = rand(0, 6.3), rr = Math.sqrt(Math.random()) * pt.r * 1.25, x = pt.p.x + Math.cos(a) * rr, z = pt.p.z + Math.sin(a) * rr * 0.8;
+    const edge = 1 - Math.min(1, rr / (pt.r * 1.25)) * 0.45;
+    e.set(rand(-0.2, 0.2), rand(0, 6.3), rand(-0.2, 0.2)); q.setFromEuler(e); sc.set(rand(1, 1.6), rand(0.55, 1.0) * edge, 1);
+    m.compose(V3(x, 0, z), q, sc); cover.setMatrixAt(k, m); c.setHex(cols[(Math.random() * cols.length) | 0]); c.offsetHSL(0, 0, rand(-0.05, 0.05)); cover.setColorAt(k, seasonTint(c)); k++;
+  }
+  cover.receiveShadow = SHADOWS;
+  sectorize(cover, 8);
+}
+// birds settle into cover for each round; a few patches hold a covey or a rooster, the rest are empty
+function seedField() {
+  for (let i = PATCHES.length - 1; i >= 0; i--) { if (PATCHES[i].single) PATCHES.splice(i, 1); else PATCHES[i].n = 0; }
+  const want = Math.ceil(ROUND_BIRDS / PER_WAVE) + 2, you = youXZ();
+  const pool = PATCHES.filter(pt => pt.p.distanceTo(you) > 12).sort(() => Math.random() - 0.5);
+  for (const pt of pool.slice(0, want)) pt.n = PER_WAVE;
+}
+// a quail that gets away pitches down out ahead and becomes a single for Scout to find again
+function walkSingle(p, vel) {
+  const v = V3(vel.x, 0, vel.z); if (v.lengthSq() < 0.01) v.subVectors(p, youXZ()).setY(0); v.setLength(rand(6, 12));
+  const at = clampField(V3(p.x, 0, p.z).add(v));
+  const near = PATCHES.find(pt => pt.single && pt.p.distanceTo(at) < 7);
+  if (near) near.n = Math.min(3, near.n + 1); else PATCHES.push({ p: at, r: 1.1, n: 1, ignoreT: 0, single: true });
+  walkSingle.told = false;
+}
+function walkSearch(c) {
+  dropCarry(); dog.heel = false; dog.searching = true; S.whistle(); markGround(c);
+  dogRun(c, 5, () => quarter(3, c));
+}
+// casting back and forth across the wind through the cover where you sent him
+function quarter(n, c) {
+  if (!dog.searching) return;
+  if (n <= 0) { dog.searching = false; dog.heel = true; hint('Nothing in there. Scout comes back to you'); return; }
+  dog.mode = 'sniff'; dog.t = 0; dog.sniffN = 0;
+  dog.next = () => { if (!dog.searching) return; const f = V3().subVectors(c, youXZ()).setY(0); if (f.lengthSq() < 0.01) f.set(0, 0, -1); f.normalize(); const r = V3(-f.z, 0, f.x);
+    dogRun(clampField(c.clone().addScaledVector(r, (n % 2 ? 1 : -1) * rand(2.5, 3.5)).addScaledVector(f, rand(0.5, 2))), 4, () => quarter(n - 1, c)); };
+}
+// he winds birds, slows, creeps in and locks up on point. He holds it until you flush
+function startPoint(pt) {
+  dog.searching = false; dog.heel = false; dog.pointing = pt;
+  const from = V3().subVectors(dog.g.position, pt.p).setY(0); if (from.lengthSq() < 0.01) from.set(0, 0, 1); from.normalize();
+  dogRun(pt.p.clone().addScaledVector(from, pt.r + 1.2), 2.2, () => {
+    if (dog.pointing !== pt) return;
+    dog.mode = 'point'; dog.t = 0; dog.pointLen = 1e9; dog.next = null; dog.g.lookAt(pt.p.x, 0, pt.p.z);
+    haptic(hands.load, 0.35, 140); haptic(hands.gun, 0.2, 80);
+    hint(isXR() ? 'Scout is on point! Walk up behind him, then press X to flush' : touchy ? 'Scout is on point! Walk up behind him, then tap Flush' : 'Scout is on point! Walk up behind him, then press F to flush');
+  });
+}
+function walkRelease() { if (dog.pointing) { dog.pointing.ignoreT = 8; dog.pointing = null; } dog.searching = false; }
+function flushPatch(pt) {
+  const n = pt.n, single = !!pt.single; pt.n = 0; dog.pointing = null;
+  if (single) { const i = PATCHES.indexOf(pt); if (i >= 0) PATCHES.splice(i, 1); }
+  S.whistle(); S.bark(dog.g.position);
+  dog.mode = 'pounce'; dog.t = 0; dog.from = dog.g.position.clone(); dog.target.copy(pt.p);
+  dog.next = () => {
+    burst(pt.p.clone().setY(0.8), [0x9aa245, 0xc4a65c, 0x7c8a3a], 14, 2.6);
+    const i0 = birds.length, a = az(pt.p.x, pt.p.z), r = Math.hypot(pt.p.x, pt.p.z);
+    if (single) { singles.wave = true; state = 'wave'; waveT = 6; setMsg(); for (let i = 0; i < Math.max(1, n); i++) { const b = spawnBird(-1, a, r); if (b) b.single = true; } hint(n > 1 ? 'Singles!' : 'A single gets up!'); }
+    else spawnWave(a, r);
+    // they burst out of the cover and away from you
+    const away = V3().subVectors(pt.p, youXZ()).setY(0); if (away.lengthSq() < 0.01) away.set(0, 0, -1); away.normalize();
+    for (let i = i0; i < birds.length; i++) { const b = birds[i]; if (b.ground) continue;
+      const dir = away.clone().applyAxisAngle(yAxis, rand(-1, 1));
+      b.g.position.set(pt.p.x + rand(-0.6, 0.6) * pt.r, 0.3, pt.p.z + rand(-0.6, 0.6) * pt.r);
+      b.home = pt.p.clone().addScaledVector(dir, 30).setY(rand(1.6, 3));
+      b.vel.set(dir.x * rand(0.6, 2.2), b.vel.y || 4.5, dir.z * rand(0.6, 2.2)); }
+    dog.heel = false; // steady to wing and shot: he stays put until you call him
+  };
+}
+// each frame: you are the centre of the hunt, Scout follows at heel and checks the wind
+let walkVel = V3(), sendLabel = '';
+function walkUpdate(dt) {
+  ORG.copy(youXZ());
+  if (SHADOWS) { const sx = Math.round(ORG.x / 2) * 2, sz = Math.round(ORG.z / 2) * 2; if (sunL.target.position.x !== sx || sunL.target.position.z !== sz) { sunL.target.position.set(sx, 0, sz); sunL.position.copy(polar(SUN_AZ, 40, TOD.sun[2])).add(sunL.target.position); } } // shadows go where you go
+  for (const pt of PATCHES) pt.ignoreT = Math.max(0, pt.ignoreT - dt);
+  const free = !dog.pointing && !dog.fetching && !dog.carry && !downed.length && (dog.heel || dog.searching);
+  if (free && state === 'ready' && dog.mode !== 'pounce' && dog.mode !== 'hidden') {
+    const dp = dog.g.position;
+    for (const pt of PATCHES) if (pt.n > 0 && pt.ignoreT <= 0 && Math.hypot(dp.x - pt.p.x, dp.z - pt.p.z) < pt.r + (dog.searching ? 5 : 4)) { startPoint(pt); break; }
+  }
+  // at heel he trots along beside you as you walk
+  if (dog.heel && !dog.pointing && !dog.fetching && (dog.mode === 'sit' || dog.mode === 'stand' || dog.mode === 'happy' || (dog.mode === 'run' && dog.walkHeel))) {
+    const h = homeSpot(), d = h.distanceTo(V3(dog.g.position.x, 0, dog.g.position.z));
+    if (dog.mode !== 'run' && d > (state === 'wave' ? 6 : 2.2)) { dogRun(h, Math.min(6, 2 + d * 0.8), () => { dog.walkHeel = false; dog.mode = 'stand'; dog.t = 0; faceYou(); }); dog.walkHeel = true; }
+    else if (dog.mode === 'run' && dog.walkHeel) { dog.target.copy(h).setY(0); dog.speed = Math.min(6, 2 + d * 0.8); }
+  }
+  if (singles && !walkSingle.told && state === 'ready' && HUNT_KEY === 'quail' && PATCHES.some(pt => pt.single && pt.n > 0)) { walkSingle.told = true; setTimeout(() => { if (state === 'ready') hint('Some quail pitched down as singles out ahead. Work Scout through there'); }, 1200); }
+  if (state === 'ready' && !dog.heel && !dog.searching && !dog.pointing && !dog.fetching && (dog.mode === 'stand' || dog.mode === 'sit')) { if (downed.length) fetchNext(); else dog.heel = true; }
+  const want = dog.pointing && dog.mode === 'point' ? 'Flush' : 'Send Scout';
+  if (want !== sendLabel) { sendLabel = want; const b = document.getElementById('send'); if (b) b.textContent = want; }
+}
+// walking: W and S on a keyboard, the Walk button on a phone, the left stick in VR
+let walkHeld = false, stepT = 0;
+function walkDesk(dt) {
+  const fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + (walkHeld ? 1 : 0), run = keys.ShiftLeft || keys.ShiftRight ? 1.7 : 1;
+  const want = V3(-Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(Math.sign(fw) * 2.1 * run);
+  walkVel.lerp(want, Math.min(1, dt * 6));
+  if (walkVel.lengthSq() > 1e-4) { PLAYER.addScaledVector(walkVel, dt); clampField(PLAYER); stepT += dt * walkVel.length() * 2.4; }
+  camera.position.set(PLAYER.x, 1.6 + PLAYER.y + Math.sin(stepT) * 0.025 * Math.min(1, walkVel.length()), PLAYER.z);
+}
+function walkXR(dt, gp) {
+  const ax = gp?.axes?.[2] ?? 0, ay = gp?.axes?.[3] ?? 0, m = Math.hypot(ax, ay);
+  const f = V3(headDir.x, 0, headDir.z); if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize();
+  const want = m < 0.18 ? V3() : f.multiplyScalar(-ay).add(V3(-f.z, 0, f.x).multiplyScalar(ax)).multiplyScalar(1.7 * Math.min(1, m));
+  walkVel.lerp(want, Math.min(1, dt * 8));
+  if (walkVel.lengthSq() < 1e-4) return;
+  const step = walkVel.clone().multiplyScalar(dt), nx = headPos.x + step.x, nz = headPos.z + step.z;
+  if (Math.hypot(nx, nz) > FIELD_R) return;
+  xrS.add(step); applyXRRef();
 }
 function faceYou() { const y = youXZ(); dog.g.lookAt(y.x, 0, y.z + (dog.heel ? 0 : 0.5)); }
 function sitDown() { dog.mode = 'sit'; dog.t = 0; faceYou(); }
@@ -2094,6 +2221,7 @@ function rewardDog() {
 function heelDog() {
   if (guest()) return netSend({ t: 'cmd', c: 'heel' });
   audio();
+  if (WALK) return callDog();
   if (dogBusy() || downed.length) return callDog();
   S.whistle(); dropCarry(); dog.heel = true;
   dogRun(youXZ().add(polar(viewYaw() - 0.5, isXR() ? 0.7 : 2.2)), 3.6, () => { sitDown(); hint('Scout is at heel. Reach down and pet him'); });
@@ -2115,6 +2243,17 @@ function sendDog(pt) {
   if (HUNT.flight === 'pass') return hint('Doves come to you. Just watch the sky');
   if (guest()) { S.whistle(); markGround(pt); return netSend({ t: 'cmd', c: 'send', pt: [pt.x, pt.y, pt.z] }); }
   audio();
+  if (WALK) {
+    if (state === 'wave') return hint('Wait for these birds first');
+    if (state !== 'ready') { if (state === 'title' || state === 'over') hint('Start a hunt first'); return; }
+    if (dog.pointing) { if (dog.mode === 'point') flushPatch(dog.pointing); return; }
+    if (dog.fetching || dog.carry) return;
+    if (downed.length) { hint('Scout fetches your birds first'); return fetchNext(); }
+    const you = youXZ(), v = V3().subVectors(pt, you).setY(0); let d = v.length();
+    if (d < 0.5) { v.copy(polar(viewYaw(), 1)); d = 1; }
+    v.multiplyScalar(Math.min(25, Math.max(4, d)) / d);
+    return walkSearch(clampField(you.add(v)));
+  }
   if (ARC && state === 'stage') {
     // during a rabbit stage, Scout runs out and bumps one out of the grass where you sent him
     if (dogBusy() || dog.mode === 'run') return;
@@ -2192,9 +2331,11 @@ function blowCall() {
   }
   if (state === 'ready' && !dogBusy()) { state = 'luring'; lureT = decoysOut ? (spinnerOn ? rand(0.8, 1.4) : rand(1.2, 2)) : rand(1.8, 3); lureA = decoysOut ? az(-3.4, -1.3) + rand(-0.4, 0.4) : viewYaw() + rand(-0.6, 0.6); setMsg('', 'Calling them in… watch the sky'); }
 }
+function homeSpot() { return WALK ? youXZ().add(polar(viewYaw() - 0.6, isXR() ? 0.9 : 1.6)) : HOME.clone(); }
 function callDog() {
   if (guest()) { S.whistle(); return netSend({ t: 'cmd', c: 'call' }); }
   audio(); S.whistle();
+  if (WALK) { walkRelease(); if (downed.length) return fetchNext(); dog.heel = true; dogRun(homeSpot(), 4.5, () => { dog.mode = 'stand'; dog.t = 0; faceYou(); }); return; }
   if (dogBusy()) return;
   if (downed.length) return fetchNext();
   if (!dog.heel && dog.mode === 'sit' && dog.g.position.distanceTo(HOME) < 0.6) return heelDog();
@@ -2203,15 +2344,15 @@ function callDog() {
 }
 function fetchNext() {
   const b = downed.shift();
-  if (!b) return dogRun(HOME, 4.5, () => { dog.mode = 'sit'; dog.g.lookAt(0, 0, 0.5); });
-  dog.heel = false;
+  if (!b) return WALK ? (dog.fetching = false, dog.heel = true) : dogRun(HOME, 4.5, () => { dog.mode = 'sit'; dog.g.lookAt(0, 0, 0.5); });
+  dog.heel = false; dog.fetching = true;
   dogRun(b.g.position, 4.8, () => {
     scene.remove(b.g); const c = makeAny(b.sp, 0.75); if (c.wl) { c.wl.rotation.z = 1.3; c.wr.rotation.z = -1.3; } c.g.rotation.set(0, Math.PI / 2, Math.PI / 2);
     dog.mouth.add(c.g); dog.carry = c.g;
-    dogRun(HOME.clone().add(V3(0.4, 0, 0.3)), 4.2, () => {
+    const hs = homeSpot(); dogRun(WALK ? hs : hs.add(V3(0.4, 0, 0.3)), 4.2, () => {
       dropCarry(true);
-      score += 250; popText(HOME.clone().setY(1.2), '+250 fetch', '#fff4e6'); drawBoard();
-      if (downed.length) setTimeout(fetchNext, 350); else { dog.heel = false; rewardDog(); }
+      score += 250; popText(dog.g.position.clone().setY(1.2), '+250 fetch', '#fff4e6'); drawBoard();
+      if (downed.length) setTimeout(fetchNext, 350); else { dog.fetching = false; dog.heel = WALK; rewardDog(); }
     });
   });
 }
@@ -2343,7 +2484,7 @@ function updateBirds(dt) {
       // quail: a low buzzing burst away from the flush, then into cover
       if ((b.turn -= dt) <= 0) { b.turn = rand(0.25, 0.6); tmpV.subVectors(b.home, p).normalize(); b.vel.copy(tmpV).add(V3(rand(-0.4, 0.4), rand(-0.1, 0.15), rand(-0.4, 0.4))).normalize().multiplyScalar(b.speed); }
       if (p.y > (b.sp.tower ? 6.5 : 3.6) && b.vel.y > 0) b.vel.y *= -0.5;
-      if (Math.hypot(p.x, p.z) > 26) { scene.remove(b.g); birds.splice(i, 1); if (!tally[b.slot]) tally[b.slot] = 2; if (HUNT_KEY === 'quail' && !b.single) { singles.n++; singles.at = p.clone().setY(0).clampLength(8.5, 10); } drawBoard(); continue; }
+      if (fromYou(p) > 26) { scene.remove(b.g); birds.splice(i, 1); if (!tally[b.slot]) tally[b.slot] = 2; if (HUNT_KEY === 'quail' && !b.single) { if (WALK) walkSingle(p, b.vel); else { singles.n++; singles.at = p.clone().setY(0).clampLength(8.5, 10); } } drawBoard(); continue; }
     }
     else if (b.state === 'fly') {
       b.turn -= dt;
@@ -2381,13 +2522,12 @@ function updateBirds(dt) {
       if (p.y < 0.25) {
         p.y = 0.2; b.g.rotation.set(0, rand(0, 6), Math.PI / 2);
         // keep downed birds inside the reed ring so the dog can fetch them
-        const hr = Math.hypot(p.x, p.z), cr = Math.min(GRASS_OUT - 1, Math.max(GRASS_IN + 0.5, hr));
-        p.x *= cr / hr; p.z *= cr / hr;
+        if (!WALK) { const hr = Math.hypot(p.x, p.z), cr = Math.min(GRASS_OUT - 1, Math.max(GRASS_IN + 0.5, hr)); p.x *= cr / hr; p.z *= cr / hr; } // walking, a bird lies where it fell
         burst(p.clone().setY(0.9), [0x9aa245, 0xc4a65c], 8, 2);
         birds.splice(i, 1); downed.push(b); continue;
       }
     } else if (b.state === 'flee') {
-      if (p.y > 22) { if (HUNT_KEY === 'quail' && b.covey && !b.single) { singles.n++; singles.at = V3(p.x, 0, p.z).clampLength(8.5, 10); } scene.remove(b.g); birds.splice(i, 1); continue; }
+      if (p.y > 22) { if (HUNT_KEY === 'quail' && b.covey && !b.single) { if (WALK) walkSingle(p, b.vel); else { singles.n++; singles.at = V3(p.x, 0, p.z).clampLength(8.5, 10); } } scene.remove(b.g); birds.splice(i, 1); continue; }
     }
     if (b.state !== 'hit') p.addScaledVector(b.vel, dt);
     if (WINDY && b.state !== 'fall' && b.state !== 'hit') p.x += windNow * 1.6 * dt; // gusts shove birds sideways: lead your shots
@@ -3188,6 +3328,7 @@ function startGame() { vetHunt = VET; goalsThisHunt.length = 0; arc.doubles = 0;
 function startRound() {
   for (const c of carcasses) scene.remove(c.g); carcasses.length = 0;
   tally = Array(ROUND_BIRDS).fill(0); waveIdx = 0; hitsRound = 0; clearTrail(); singles.n = 0; singles.at = null;
+  if (WALK) { seedField(); walkRelease(); dropCarry(); dog.fetching = false; dog.heel = true; }
   shellsLeft = ARC ? 22 + round * 2 - (vetHunt ? 4 : 0) : beltFor(round);
   for (const b of downed) scene.remove(b.g); downed.length = 0;
   state = 'intro'; stateT = 2.4;
@@ -3204,6 +3345,7 @@ function toReady() {
   state = 'ready'; idleT = 0;
   if (BIG) return setMsg('', 'Watch the tree line' + (HUNT.call ? ', or use the ' + HUNT.call.toLowerCase() : ''));
   if (HUNT.flight === 'pass') return setMsg('', 'Doves incoming. Watch the sky');
+  if (WALK) return setMsg('', isXR() ? 'Left stick walks · X sends Scout ahead, and flushes when he points · Y calls him back' : touchy ? 'Hold Walk to move · Send Scout ahead to hunt the cover · he points, you flush' : 'W walks, Shift to hurry · F sends Scout where you aim, and flushes when he points · C calls him back');
   setMsg('', isXR() ? 'Press X to send Scout' + (HUNT.call ? ', or blow the duck call' : '') : touchy ? 'Send Scout into the ' + (HUNT_KEY === 'rabbit' ? 'brush' : 'reeds') + (HUNT.call ? ', or blow the duck call' : '') : 'F sends Scout where you aim' + (HUNT.call ? ' · Q blows the duck call' : ''));
 }
 function spawnWave(a, r, incoming = false) {
@@ -3427,8 +3569,9 @@ function hitBird(b, who, pt) {
     if (b.screamer) { pts = Math.round(pts * 1.5); popText(b.g.position.clone().setY(Math.max(b.g.position.y, 1.5) + 2), 'Screamer! +50%', '#9fe8ff'); }
     if (b.oldBird) { pts += 5000; goal('oldbird'); popText(b.g.position.clone().setY(Math.max(b.g.position.y, 1.5) + 3), (HUNT_KEY === 'duck' ? 'The old greenhead!' : 'The old rooster!') + ' +5000', '#ffd166'); trophyCam?.(1.2); S.jingle?.([523, 659, 784, 1047, 1319], 0.1); }
     if (b.band) { pts *= 3; bands++; store('bands', bands); goal('band'); popText(b.g.position.clone().setY(Math.max(b.g.position.y, 1.5) + 2.4), 'Leg band! x3 · band ' + bands, '#e8eef4'); trophyCam?.(0.8); S.jingle?.([988, 1319, 1568], 0.07); }
-    wr.hits++; if (b.g.position.length() >= 30) wr.long = true;
-    wingRun++; wr.best = Math.max(wr.best, wingRun); const mult = 1 + Math.min(wingRun - 1, 5) * 0.1, far = b.g.position.length();
+    const far = Math.hypot(fromYou(b.g.position), b.g.position.y - 1.6);
+    wr.hits++; if (far >= 30) wr.long = true;
+    wingRun++; wr.best = Math.max(wr.best, wingRun); const mult = 1 + Math.min(wingRun - 1, 5) * 0.1;
     pts = Math.round(pts * mult);
     if (wingRun >= 8) goal('run8'); if (wingRun >= 12) goal('run12'); if (far >= 35) goal('long');
     if (wingRun >= 3 || far >= 30) popText(b.g.position.clone().setY(Math.max(b.g.position.y, 1.5) + 1.7), [wingRun >= 3 ? 'Streak x' + wingRun + ' +' + Math.round((mult - 1) * 100) + '%' : '', far >= 30 ? Math.round(far) + ' m' : ''].filter(Boolean).join(' · '), '#ffe08a');
@@ -3631,7 +3774,13 @@ $('logb').addEventListener('click', openLog);
 $('photo').addEventListener('click', takePhoto);
 $('more').addEventListener('click', () => { const b = $('bar'); b.classList.toggle('more'); $('more').textContent = b.classList.contains('more') ? 'Less' : 'More'; });
 $('spot').addEventListener('click', () => moveTo(spotIdx + 1));
-if (HUNT.stand) $('spot').style.display = 'none';
+if (HUNT.stand || WALK) $('spot').style.display = 'none';
+if (WALK) { // a hold-to-walk button for phones and tablets
+  const wb = document.createElement('button'); wb.id = 'walk'; wb.className = 'alt'; wb.textContent = 'Walk'; $('send').before(wb);
+  if (!touchy) wb.style.display = 'none';
+  const on = e => { e.preventDefault(); audio(); walkHeld = true; }, off = () => { walkHeld = false; };
+  wb.addEventListener('pointerdown', on); wb.addEventListener('pointerup', off); wb.addEventListener('pointercancel', off); wb.addEventListener('pointerleave', off);
+}
 if (HUNT_KEY !== 'duck') $('decoy').style.display = 'none';
 if (HUNT.call) $('duck').textContent = HUNT.call; else $('duck').style.display = 'none';
 if (BIG || HUNT.flight === 'pass') { $('send').style.display = 'none'; $('call').style.display = BIG ? 'none' : ''; }
@@ -3646,16 +3795,16 @@ addEventListener('keydown', e => { if (!isXR() && between() && !$('log').classLi
 {
   const keys = Object.keys(TODS), b = $('tod');
   b.textContent = 'Hunt: ' + HUNT.label; b.title = CONDS;
-  const pick = { t: TOD_KEY, w: WEATHER, s: SEASON, h: HUNT_KEY };
+  const pick = { t: TOD_KEY, w: WEATHER, s: SEASON, h: HUNT_KEY, m: HASH[4] === 'stand' ? 'stand' : 'walk' };
   const row = (title, key, opts) => '<h3>' + title + '</h3><div class="chips">' + Object.entries(opts).map(([k, v]) => '<button class="alt' + (pick[key] === k ? ' on' : '') + '" data-k="' + key + '" data-v="' + k + '">' + (v.label || v) + '</button>').join('') + '</div>';
-  const render = () => { $('logc').innerHTML = '<h2>Set up the hunt</h2>' + row('Game', 'h', HUNTS) + row('Time of day', 't', TODS) + row('Weather', 'w', WEATHERS) + row('Season', 's', HUNTS[pick.h].season ? { [HUNTS[pick.h].season]: SEASONS[HUNTS[pick.h].season] + (HUNTS[pick.h].season === 'early' ? ' (spring, always for this hunt)' : ' (always for this hunt)') } : SEASONS) +
+  const render = () => { $('logc').innerHTML = '<h2>Set up the hunt</h2>' + row('Game', 'h', HUNTS) + (pick.h === 'quail' || pick.h === 'pheasant' ? row('How you hunt', 'm', { walk: 'Walk the field with Scout', stand: 'Stand and send Scout' }) : '') + row('Time of day', 't', TODS) + row('Weather', 'w', WEATHERS) + row('Season', 's', HUNTS[pick.h].season ? { [HUNTS[pick.h].season]: SEASONS[HUNTS[pick.h].season] + (HUNTS[pick.h].season === 'early' ? ' (spring, always for this hunt)' : ' (always for this hunt)') } : SEASONS) +
     '<p class="stat">Wind shoves birds sideways, so lead your shots. Rain and snow pull the fog in.</p><button class="go">Start this hunt</button>' +
     '<h3>Hunt with a friend</h3><div id="netbox"></div><button class="close alt">Close</button>'; renderNet(); };
   b.addEventListener('click', () => { audio(); render(); $('log').classList.add('show'); });
   $('log').addEventListener('click', e => {
     const c = e.target.closest?.('[data-k]');
     if (c) { pick[c.dataset.k] = c.dataset.v; if (c.dataset.k === 'h' && HUNTS[c.dataset.v].season) pick.s = HUNTS[c.dataset.v].season; render(); return; }
-    if (e.target.classList.contains('go')) { location.hash = [pick.t, pick.w, pick.s, pick.h].join('.'); location.reload(); }
+    if (e.target.classList.contains('go')) { location.hash = [pick.t, pick.w, pick.s, pick.h].concat((pick.h === 'quail' || pick.h === 'pheasant') && pick.m === 'stand' ? ['stand'] : []).join('.'); location.reload(); }
   });
 }
 let deskReload = null;
@@ -3763,7 +3912,7 @@ function updateXR(dt) {
     pv.cool = Math.max(0, (pv.cool || 0) - dt);
     const bt = g.userData.src.gamepad?.buttons || [];
     const ab = !!(bt[4]?.pressed || bt[5]?.pressed), rs = !!bt[3]?.pressed;
-    if (rs && !pv.rs) { moveTo(spotIdx + 1); haptic(g, 0.4, 50); }
+    if (rs && !pv.rs && !WALK) { moveTo(spotIdx + 1); haptic(g, 0.4, 50); }
     pv.rs = rs;
     // gun-hand stick left or right: snap turn for seated play
     { const sx = g.userData.src.gamepad?.axes?.[2] ?? 0;
@@ -3776,6 +3925,7 @@ function updateXR(dt) {
   }
   // left hand: load held shell into an open barrel, X sends the dog, Y calls it
   const l = hands.load;
+  if (WALK && l?.userData.src) walkXR(dt, l.userData.src.gamepad);
   if (l?.userData.src) {
     if (held && gs.open) {
       const hp = held.getWorldPosition(V3());
@@ -4246,8 +4396,10 @@ function tick() {
     const turn = (keys.ArrowLeft || keys.KeyA ? 1 : 0) - (keys.ArrowRight || keys.KeyD ? 1 : 0);
     yaw += turn * dt * 1.6;
     camera.rotation.set(pitch + deskGun.kick * deskGun.kick * 0.04 * GUN.recoil, yaw, 0);
+    if (WALK) walkDesk(dt);
     updateDeskReload(dt);
   } else updateXR(dt);
+  if (WALK) walkUpdate(dt);
   if (guest()) netGuestUpdate(dt); else { updateBirds(dt); dogUpdate(dt); } closePasses(dt); furLOD();
   netUpdate(dt); updateParts(dt); updateFx(dt); updateEjected(dt); updateFeathers(dt); updateLeaves(dt); updateRings(dt); updateBreath(dt); updateSongbirds(dt); updateHitRings(rdt); if (clays.length) updateClays(dt); if (rocks.length) updateRocks(dt);
   gunVisual(vrGun, dt); gunVisual(deskGun, dt);
@@ -4263,7 +4415,7 @@ function tick() {
   else if (state === 'ready') {
     // if the player never sends the dog, it goes on its own after a while
     if (BIG || HUNT.flight === 'pass') { if ((idleT += dt) > (BIG ? 6 : 2.5)) { idleT = -1e9; spawnWave(rand(0, Math.PI * 2), 40); } }
-    else if ((idleT += dt) > 9 && !dogBusy()) { const a = viewYaw() + rand(-0.6, 0.6); sendDog(polar(a, 9)); }
+    else if (!WALK && (idleT += dt) > 9 && !dogBusy()) { const a = viewYaw() + rand(-0.6, 0.6); sendDog(polar(a, 9)); }
   }
   else if (state === 'wave') {
     waveT -= dt;
@@ -4281,7 +4433,7 @@ function tick() {
   updateWater(dt); updatePuffs(dt); updateAmbience(dt); callCool = Math.max(0, callCool - dt);
   if (!window.__skipRender) { if (composer && !isXR()) composer.render(dt); else renderer.render(scene, camera); }
 }
-window.__reedshot = { makeCritter, ANIMALS, scene, NET, netHost, netJoin, moveTo, applySpread, placeDecoy, openDecoys, takePhoto, wall, downed, doTrick, rewardDog, inPond, openLog, get bag() { return bag; }, setBag(n) { bag = n; }, gun: () => GUN.id, blowCall, toggleDecoys, heelDog, petDog, onVoice, get state() { return state; }, birds, dog, gs, get shells() { return shellsLeft; }, camera, screenShot, sendDog, callDog, startDeskReload, tick, setView(y, p) { yaw = y; pitch = p; }, stop() { renderer.setAnimationLoop(null); } };
+window.__reedshot = { PATCHES, PLAYER, get walking() { return WALK; }, makeCritter, ANIMALS, scene, NET, netHost, netJoin, moveTo, applySpread, placeDecoy, openDecoys, takePhoto, wall, downed, doTrick, rewardDog, inPond, openLog, get bag() { return bag; }, setBag(n) { bag = n; }, gun: () => GUN.id, blowCall, toggleDecoys, heelDog, petDog, onVoice, get state() { return state; }, birds, dog, gs, get shells() { return shellsLeft; }, camera, screenShot, sendDog, callDog, startDeskReload, tick, setView(y, p) { yaw = y; pitch = p; }, stop() { renderer.setAnimationLoop(null); } };
 renderer.setAnimationLoop(tick);
 }
 </script>
