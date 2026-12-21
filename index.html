@@ -141,7 +141,8 @@ const HUNTS = {
 const HUNT_KEY = HUNTS[HASH[3]] ? HASH[3] : 'duck', HUNT = HUNTS[HUNT_KEY];
 const BIG = HUNT.kind === 'big', GROUND = HUNT.kind !== 'bird';
 // walk-up upland hunts: you and Scout walk the field together, he hunts the cover, points, and holds until you flush
-const WALK = (HUNT_KEY === 'quail' || HUNT_KEY === 'pheasant') && HASH[4] !== 'stand';
+const WALK = (HUNT_KEY === 'quail' || HUNT_KEY === 'pheasant' || HUNT_KEY === 'duck') && HASH[4] !== 'stand';
+const WET = WALK && HUNT_KEY === 'duck'; // jump-shooting ducks: sneak the potholes and sloughs with Scout
 
 const TOD_KEY = TODS[HASH[0]] ? HASH[0] : 'dusk';
 const TOD = TODS[TOD_KEY], FOGGY = TOD_KEY === 'fog';
@@ -173,6 +174,7 @@ function seasonTint(c) {
 const windU = { value: WINDY ? 2.2 : 1 }, windLean = { value: 0 };
 let windNow = 0;
 { const sub = document.getElementById('sub'); if (sub && HUNT_KEY !== 'duck') sub.textContent = HUNT.stand ? 'Timed stages from a tree stand. Game bursts out of the timber, runs, freezes and bolts. Take your quota before the clock runs out, keep your streak going, and never shoot the wrong animal.' : WALK ? (HUNT_KEY === 'pheasant' ? 'Walk the field with Scout. Send him ahead to hunt the cover: when he winds a rooster he locks up on point and holds until you flush. Let the hens go.' : 'Walk the field with Scout. Send him ahead to hunt the cover: when he winds a covey he locks up on point and holds until you flush. Singles that get away can be found again.') : HUNT_KEY === 'turkey' ? 'Timed stages on the ground at the edge of a spring field. Gobblers strut in with their tails fanned. Take the bearded toms, let the hens walk by, and work the box call to bring one in close. A head shot scores 50% more.' : HUNT.flight === 'pass' ? 'A 360° dove shoot over the marsh. Doves come fast from any direction, so swing through and lead them.' : 'Send Scout, your Boykin spaniel, into the cover to flush ' + (HUNT_KEY === 'rabbit' ? 'rabbits. They bolt across the clearing.' : HUNT_KEY === 'pheasant' ? 'roosters. They cackle, climb steeply and sail away. Let the plain brown hens go.' : 'a covey. Quail burst low and fast.'); if (sub && HUNT_KEY === 'duck') sub.textContent = sub.textContent.replace('dusk marsh', TOD_KEY === 'fog' ? 'foggy morning marsh' : TOD_KEY === 'sunrise' ? 'sunrise marsh' : 'dusk marsh'); }
+if (WET) { const sub = document.getElementById('sub'); if (sub) sub.textContent = 'Jump-shoot the marsh with Scout. Walk the potholes and sloughs, send him ahead, and when he winds ducks he locks up on point. They stay put until you flush them, then they jump off the water. Blow the call and ducks within earshot talk back.'; }
 
 // ---------- renderer / scene ----------
 const QUEST = /OculusBrowser|Quest|Pico|VR/i.test(navigator.userAgent);
@@ -441,8 +443,8 @@ let water;
   }
   for (const [o, y] of [[bank, 0.015], [water, 0.03]]) { o.rotation.x = -Math.PI / 2; o.position.set(-3.4, y, -1.3); o.scale.set(1.3, 0.85, 1); o.receiveShadow = true; scene.add(o); }
 }
-const POND = { x: -3.4, z: -1.3, rx: 2.0, rz: 1.3 };
-const inPond = p => ((p.x - POND.x) / POND.rx) ** 2 + ((p.z - POND.z) / POND.rz) ** 2 < 1;
+const POND = { x: -3.4, z: -1.3, rx: 2.0, rz: 1.3 }, POTS = []; // POTS: the potholes out in the marsh on a jump shoot
+const inPond = p => ((p.x - POND.x) / POND.rx) ** 2 + ((p.z - POND.z) / POND.rz) ** 2 < 1 || (POTS.length > 0 && POTS.some(q => ((p.x - q.x) / q.rx) ** 2 + ((p.z - q.z) / q.rz) ** 2 < 1));
 // decoys floating on the pond: lured birds come in lower and closer when they are out
 const decoys = new THREE.Group(); decoys.visible = false; scene.add(decoys);
 let decoysOut = false;
@@ -2082,16 +2084,28 @@ if (WALK) {
   for (let tries = 0; PATCHES.length < 18 && tries < 400; tries++) {
     const p = polar(rand(0, Math.PI * 2), Math.sqrt(rand(16 * 16, 55 * 55)));
     if (PATCHES.some(q => q.p.distanceTo(p) < 9)) continue;
-    PATCHES.push({ p, r: rand(1.4, 2.6), n: 0, ignoreT: 0 });
+    const r = WET ? rand(1.8, 3.2) : rand(1.4, 2.6);
+    PATCHES.push({ p, r, n: 0, ignoreT: 0 });
+    if (WET) POTS.push({ x: p.x, z: p.z, rx: r * 1.2, rz: r * 0.85 });
+  }
+  if (WET) { // still brown water in each pothole, all the potholes in one draw, and their muddy banks in another
+    const wg = [], bg = [];
+    for (const q of POTS) { const g = new THREE.CircleGeometry(1, 40), pp = g.attributes.position;
+      for (let k = 1; k < pp.count; k++) { const a = Math.atan2(pp.getY(k), pp.getX(k)), f = 1 + Math.sin(a * 3 + q.x) * 0.08 + Math.cos(a * 5 + q.z) * 0.05; pp.setXY(k, pp.getX(k) * f, pp.getY(k) * f); }
+      g.rotateX(-Math.PI / 2); const b = g.clone();
+      g.scale(q.rx, 1, q.rz).translate(q.x, 0.03, q.z); b.scale(q.rx * 1.22, 1, q.rz * 1.22).translate(q.x, 0.015, q.z); wg.push(g); bg.push(b); }
+    const potW = new THREE.Mesh(mergeGeometries(wg), new THREE.MeshPhysicalMaterial({ color: 0x14161a, roughness: 0.06, clearcoat: 1, normalMap: waterNormals, normalScale: new THREE.Vector2(0.25, 0.25), envMapIntensity: 1.5 }));
+    const potB = new THREE.Mesh(mergeGeometries(bg), snowify(std(0x5e5242, { ...pbr('brown_mud_leaves_01', 1.5), roughness: 0.75 }), 0.55));
+    potW.receiveShadow = potB.receiveShadow = true; scene.add(potB, potW);
   }
   // the cover itself: knee-high clumps of grass, broomsedge and weeds, all in one instanced batch
-  const per = LOW ? 70 : 120, cover = new THREE.InstancedMesh(bladeGeo, grassMat, PATCHES.length * per);
+  const per = WET ? (LOW ? 90 : 150) : LOW ? 70 : 120, cover = new THREE.InstancedMesh(bladeGeo, grassMat, PATCHES.length * per);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = V3(), c = new THREE.Color();
-  const cols = [0xb39a52, 0xc9ab62, 0x9a8a48, 0x8a7a40, 0xd2b878, 0x7d8740, 0xa48d48];
+  const cols = WET ? [0x9a9a4a, 0xb3a556, 0x7d8740, 0xc9ab62, 0x6f7a3a, 0xa48d48] : [0xb39a52, 0xc9ab62, 0x9a8a48, 0x8a7a40, 0xd2b878, 0x7d8740, 0xa48d48];
   let k = 0;
   for (const pt of PATCHES) for (let i = 0; i < per; i++) {
-    const a = rand(0, 6.3), rr = Math.sqrt(Math.random()) * pt.r * 1.25, x = pt.p.x + Math.cos(a) * rr, z = pt.p.z + Math.sin(a) * rr * 0.8;
-    const edge = 1 - Math.min(1, rr / (pt.r * 1.25)) * 0.45;
+    let a = rand(0, 6.3), rr = Math.sqrt(Math.random()) * pt.r * 1.25, x = pt.p.x + Math.cos(a) * rr, z = pt.p.z + Math.sin(a) * rr * 0.8, edge = 1 - Math.min(1, rr / (pt.r * 1.25)) * 0.45;
+    if (WET) { if (Math.random() < 0.25 && i > 8) a = rand(-0.9, 0.9) + (pt.p.x > 0 ? Math.PI : 0); const k2 = rand(1.0, 1.55); x = pt.p.x + Math.cos(a) * pt.r * 1.2 * k2; z = pt.p.z + Math.sin(a) * pt.r * 0.85 * k2; edge = 1.25; } // a ring of tall reeds around the water, thicker on one side
     e.set(rand(-0.2, 0.2), rand(0, 6.3), rand(-0.2, 0.2)); q.setFromEuler(e); sc.set(rand(1, 1.6), rand(0.55, 1.0) * edge, 1);
     m.compose(V3(x, 0, z), q, sc); cover.setMatrixAt(k, m); c.setHex(cols[(Math.random() * cols.length) | 0]); c.offsetHSL(0, 0, rand(-0.05, 0.05)); cover.setColorAt(k, seasonTint(c)); k++;
   }
@@ -2152,8 +2166,10 @@ function flushPatch(pt) {
     for (let i = i0; i < birds.length; i++) { const b = birds[i]; if (b.ground) continue;
       const dir = away.clone().applyAxisAngle(yAxis, rand(-1, 1));
       b.g.position.set(pt.p.x + rand(-0.6, 0.6) * pt.r, 0.3, pt.p.z + rand(-0.6, 0.6) * pt.r);
-      b.home = pt.p.clone().addScaledVector(dir, 30).setY(rand(1.6, 3));
-      b.vel.set(dir.x * rand(0.6, 2.2), b.vel.y || 4.5, dir.z * rand(0.6, 2.2)); }
+      b.home = pt.p.clone().addScaledVector(dir, 30).setY(WET ? rand(6, 9) : rand(1.6, 3));
+      b.vel.set(dir.x * rand(0.6, 2.2), WET ? rand(5.5, 7) : b.vel.y || 4.5, dir.z * rand(0.6, 2.2));
+      if (WET) { b.covey = true; b.jump = true; b.g.position.y = 0.1; } }
+    if (WET) { S.splash(pt.p); burst(pt.p.clone().setY(0.2), [0xd8e4ee, 0xa8bccc, 0xffffff], 18, 2.6); pondRing(pt.p, 1.6); S.call(pt.p, 1.2); } // they jump off the water quacking
     dog.heel = false; // steady to wing and shot: he stays put until you call him
   };
 }
@@ -2176,6 +2192,9 @@ function walkUpdate(dt) {
   }
   if (singles && !walkSingle.told && state === 'ready' && HUNT_KEY === 'quail' && PATCHES.some(pt => pt.single && pt.n > 0)) { walkSingle.told = true; setTimeout(() => { if (state === 'ready') hint('Some quail pitched down as singles out ahead. Work Scout through there'); }, 1200); }
   if (state === 'ready' && !dog.heel && !dog.searching && !dog.pointing && !dog.fetching && (dog.mode === 'stand' || dog.mode === 'sit')) { if (downed.length) fetchNext(); else dog.heel = true; }
+  if (state === 'ready' && (walkUpdate.talk = (walkUpdate.talk ?? 6) - dt) <= 0) { walkUpdate.talk = rand(6, 12);
+    const pt = PATCHES.filter(q => q.n > 0 && fromYou(q.p) < 22)[0];
+    if (pt && audio()) { if (WET) S.call(pt.p, 0.35); else if (HUNT_KEY === 'quail') birdVoice(SPECIES[HUNT.pool[0]], pt.p, 0.5); } }
   const want = dog.pointing && dog.mode === 'point' ? 'Flush' : 'Send Scout';
   if (want !== sendLabel) { sendLabel = want; const b = document.getElementById('send'); if (b) b.textContent = want; }
 }
@@ -2316,6 +2335,7 @@ function blowCall() {
     else hint('Calling one out');
     return; } if (state === 'ready') { state = 'luring'; lureT = rand(3.5, 5.5); lureA = viewYaw() + rand(-1.4, 1.4); setMsg('', 'Calling… listen, then watch the tree line'); if (Math.random() < 0.75) setTimeout(() => answerCall(lureA), rand(1200, 2200)); } return; }
   S.hail();
+  if (WET) { if (state !== 'ready') return; let any = false; for (const pt of PATCHES) if (pt.n > 0 && fromYou(pt.p) < 35) { any = true; setTimeout(() => S.call(pt.p, 0.9), rand(600, 1400)); } if (!any) setTimeout(() => hint('Nothing answered. Try another slough'), 1800); return; }
   // calling to ducks already in the air: one good call swings them back, but keep blowing and they flare
   if (state === 'wave' && HUNT_KEY === 'duck') {
     const now = time; callLog = callLog.filter(t => now - t < 8); callLog.push(now);
@@ -2483,7 +2503,7 @@ function updateBirds(dt) {
     else if (b.state === 'fly' && b.covey) {
       // quail: a low buzzing burst away from the flush, then into cover
       if ((b.turn -= dt) <= 0) { b.turn = rand(0.25, 0.6); tmpV.subVectors(b.home, p).normalize(); b.vel.copy(tmpV).add(V3(rand(-0.4, 0.4), rand(-0.1, 0.15), rand(-0.4, 0.4))).normalize().multiplyScalar(b.speed); }
-      if (p.y > (b.sp.tower ? 6.5 : 3.6) && b.vel.y > 0) b.vel.y *= -0.5;
+      if (p.y > (b.jump ? 9 : b.sp.tower ? 6.5 : 3.6) && b.vel.y > 0) b.vel.y *= -0.5;
       if (fromYou(p) > 26) { scene.remove(b.g); birds.splice(i, 1); if (!tally[b.slot]) tally[b.slot] = 2; if (HUNT_KEY === 'quail' && !b.single) { if (WALK) walkSingle(p, b.vel); else { singles.n++; singles.at = p.clone().setY(0).clampLength(8.5, 10); } } drawBoard(); continue; }
     }
     else if (b.state === 'fly') {
@@ -3781,7 +3801,7 @@ if (WALK) { // a hold-to-walk button for phones and tablets
   const on = e => { e.preventDefault(); audio(); walkHeld = true; }, off = () => { walkHeld = false; };
   wb.addEventListener('pointerdown', on); wb.addEventListener('pointerup', off); wb.addEventListener('pointercancel', off); wb.addEventListener('pointerleave', off);
 }
-if (HUNT_KEY !== 'duck') $('decoy').style.display = 'none';
+if (HUNT_KEY !== 'duck' || WALK) $('decoy').style.display = 'none';
 if (HUNT.call) $('duck').textContent = HUNT.call; else $('duck').style.display = 'none';
 if (BIG || HUNT.flight === 'pass') { $('send').style.display = 'none'; $('call').style.display = BIG ? 'none' : ''; }
 $('log').addEventListener('click', e => {
@@ -3797,14 +3817,14 @@ addEventListener('keydown', e => { if (!isXR() && between() && !$('log').classLi
   b.textContent = 'Hunt: ' + HUNT.label; b.title = CONDS;
   const pick = { t: TOD_KEY, w: WEATHER, s: SEASON, h: HUNT_KEY, m: HASH[4] === 'stand' ? 'stand' : 'walk' };
   const row = (title, key, opts) => '<h3>' + title + '</h3><div class="chips">' + Object.entries(opts).map(([k, v]) => '<button class="alt' + (pick[key] === k ? ' on' : '') + '" data-k="' + key + '" data-v="' + k + '">' + (v.label || v) + '</button>').join('') + '</div>';
-  const render = () => { $('logc').innerHTML = '<h2>Set up the hunt</h2>' + row('Game', 'h', HUNTS) + (pick.h === 'quail' || pick.h === 'pheasant' ? row('How you hunt', 'm', { walk: 'Walk the field with Scout', stand: 'Stand and send Scout' }) : '') + row('Time of day', 't', TODS) + row('Weather', 'w', WEATHERS) + row('Season', 's', HUNTS[pick.h].season ? { [HUNTS[pick.h].season]: SEASONS[HUNTS[pick.h].season] + (HUNTS[pick.h].season === 'early' ? ' (spring, always for this hunt)' : ' (always for this hunt)') } : SEASONS) +
+  const render = () => { $('logc').innerHTML = '<h2>Set up the hunt</h2>' + row('Game', 'h', HUNTS) + (pick.h === 'quail' || pick.h === 'pheasant' ? row('How you hunt', 'm', { walk: 'Walk the field with Scout', stand: 'Stand and send Scout' }) : pick.h === 'duck' ? row('How you hunt', 'm', { walk: 'Jump-shoot the marsh with Scout', stand: 'Blind and decoys' }) : '') + row('Time of day', 't', TODS) + row('Weather', 'w', WEATHERS) + row('Season', 's', HUNTS[pick.h].season ? { [HUNTS[pick.h].season]: SEASONS[HUNTS[pick.h].season] + (HUNTS[pick.h].season === 'early' ? ' (spring, always for this hunt)' : ' (always for this hunt)') } : SEASONS) +
     '<p class="stat">Wind shoves birds sideways, so lead your shots. Rain and snow pull the fog in.</p><button class="go">Start this hunt</button>' +
     '<h3>Hunt with a friend</h3><div id="netbox"></div><button class="close alt">Close</button>'; renderNet(); };
   b.addEventListener('click', () => { audio(); render(); $('log').classList.add('show'); });
   $('log').addEventListener('click', e => {
     const c = e.target.closest?.('[data-k]');
     if (c) { pick[c.dataset.k] = c.dataset.v; if (c.dataset.k === 'h' && HUNTS[c.dataset.v].season) pick.s = HUNTS[c.dataset.v].season; render(); return; }
-    if (e.target.classList.contains('go')) { location.hash = [pick.t, pick.w, pick.s, pick.h].concat((pick.h === 'quail' || pick.h === 'pheasant') && pick.m === 'stand' ? ['stand'] : []).join('.'); location.reload(); }
+    if (e.target.classList.contains('go')) { location.hash = [pick.t, pick.w, pick.s, pick.h].concat((pick.h === 'quail' || pick.h === 'pheasant' || pick.h === 'duck') && pick.m === 'stand' ? ['stand'] : []).join('.'); location.reload(); }
   });
 }
 let deskReload = null;
