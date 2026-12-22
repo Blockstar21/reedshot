@@ -817,7 +817,7 @@ const logoImg = new Image(); logoImg.decoding = 'async';
 logoImg.onload = () => { if (msgLines?.[0] === 'Reedshot') setMsg(...msgLines); };
 logoImg.src = 'img/logo.png';
 function setMsg(...lines) {
-  if (NET.role === 'host') netSend({ t: 'msg', l: lines });
+  if (NET.role === 'host' && !/^(Your friend|Goal done|Badge earned|New mount|Daily challenge|Scout learned|Master of this hunt)/.test(lines[1] || '')) netSend({ t: 'msg', l: lines }); // the host's own progress stays on the host's screen
   msgLines = lines;
   mx.clearRect(0, 0, 1024, 440);
   msg.visible = lines.some(Boolean);
@@ -1595,7 +1595,7 @@ songbirds.visible = false; songbirds.frustumCulled = false; scene.add(songbirds)
 const sb = { t: 0, on: false, o: V3(), dir: V3(), birds: Array.from({ length: SB_N }, () => ({ off: V3(), ph: 0, sp: 1 })) }, sbM = new THREE.Matrix4(), sbQ = new THREE.Quaternion(), sbP = V3(), sbS = V3();
 function flushSongbirds() {
   if (sb.on || HUNT.night) return;
-  const a = rand(0, Math.PI * 2); sb.o.copy(polar(a, rand(GRASS_IN + 1, GRASS_OUT), 0.8)); sb.dir.copy(polar(a + rand(-0.8, 0.8), 1)); sb.t = 0; sb.on = true; songbirds.visible = true;
+  const a = rand(0, Math.PI * 2); sb.o.copy(polar(a, rand(GRASS_IN + 1, GRASS_OUT), 0.8)).add(ORG); sb.dir.copy(polar(a + rand(-0.8, 0.8), 1)); sb.t = 0; sb.on = true; songbirds.visible = true;
   for (const b of sb.birds) { b.off.set(rand(-1.2, 1.2), rand(-0.3, 0.3), rand(-1.2, 1.2)); b.ph = rand(0, 6.3); b.sp = rand(0.85, 1.2); }
   setTimeout(() => { if (!audio()) return; const t = ac.currentTime, pn = panOf(sb.o); for (let i = 0; i < 6; i++) tone(t + i * 0.07 + rand(0, 0.05), 0.07, rand(2800, 3600), rand(2200, 2600), 0.025, 'sine', pn, 0.004, 0.3); noise(t, 0.6, 1800, 700, 0.06, pn, 'bandpass', 0.2, 1.5); }, 120);
 }
@@ -2240,6 +2240,7 @@ function rewardDog() {
 function heelDog() {
   if (guest()) return netSend({ t: 'cmd', c: 'heel' });
   audio();
+  if (dog.fetching) { S.whistle(); return hint('Scout is bringing your bird in'); }
   if (WALK) return callDog();
   if (dogBusy() || downed.length) return callDog();
   S.whistle(); dropCarry(); dog.heel = true;
@@ -2273,6 +2274,7 @@ function sendDog(pt) {
     v.multiplyScalar(Math.min(25, Math.max(4, d)) / d);
     return walkSearch(clampField(you.add(v)));
   }
+  if (dog.fetching && !WALK) return hint('Scout is bringing your bird in');
   if (ARC && state === 'stage') {
     // during a rabbit stage, Scout runs out and bumps one out of the grass where you sent him
     if (dogBusy() || dog.mode === 'run') return;
@@ -2355,6 +2357,7 @@ function homeSpot() { return WALK ? youXZ().add(polar(viewYaw() - 0.6, isXR() ? 
 function callDog() {
   if (guest()) { S.whistle(); return netSend({ t: 'cmd', c: 'call' }); }
   audio(); S.whistle();
+  if (dog.fetching) return hint('Scout is bringing your bird in'); // already on a retrieve: a second fetch would stack birds in his mouth
   if (WALK) { walkRelease(); if (downed.length) return fetchNext(); dog.heel = true; dogRun(homeSpot(), 4.5, () => { dog.mode = 'stand'; dog.t = 0; faceYou(); }); return; }
   if (dogBusy()) return;
   if (downed.length) return fetchNext();
@@ -2363,8 +2366,9 @@ function callDog() {
   dogRun(HOME, 4.5, () => { dog.mode = 'sit'; dog.t = 0; dog.g.lookAt(0, 0, 0.5); });
 }
 function fetchNext() {
+  if (dog.carry) return; // one bird at a time
   const b = downed.shift();
-  if (!b) return WALK ? (dog.fetching = false, dog.heel = true) : dogRun(HOME, 4.5, () => { dog.mode = 'sit'; dog.g.lookAt(0, 0, 0.5); });
+  if (!b) { dog.fetching = false; return WALK ? (dog.heel = true) : dogRun(HOME, 4.5, () => { dog.mode = 'sit'; dog.g.lookAt(0, 0, 0.5); }); } // the birds were cleared (new round) before he went back out
   dog.heel = false; dog.fetching = true;
   dogRun(b.g.position, 4.8, () => {
     scene.remove(b.g); const c = makeAny(b.sp, 0.75); if (c.wl) { c.wl.rotation.z = 1.3; c.wr.rotation.z = -1.3; } c.g.rotation.set(0, Math.PI / 2, Math.PI / 2);
@@ -2680,7 +2684,7 @@ const stageQuota = r => Math.min(9, 2 + r);
 const GOALS = !ARC ? [
   { id: 'limit', text: 'Limit out' },
   { id: 'perfect', text: 'Shoot a perfect round, every bird down' },
-  { id: 'round5', text: 'Reach round 5' },
+  { id: 'round5', text: 'Reach round 3 without filling your limit' }, // same id, so saved goals still count
   { id: 'run8', text: 'Drop 8 birds in a row without a miss' },
   { id: 'dbl3', text: 'Make 3 doubles in one hunt' },
   { id: 'eff', text: 'Limit out using 22 shells or fewer' },
@@ -2722,7 +2726,7 @@ const STAGE_TASKS = [
   { id: 'quick', text: 'Clear it with 15 seconds left', ok: () => arc.t >= 15 },
   { id: 'streak5', text: 'Build a 5-kill streak', ok: () => arc.stageBest >= 5 },
 ];
-const twistFor = r => r < 2 || r % 4 === 0 || r % 3 === 0 ? '' : ['stampede', 'long', 'quick', 'gold'][(r - 2) % 4];
+const twistFor = r => { if (r < 2 || r % 4 === 0 || r % 3 === 0) return ''; let k = 0; for (let i = 2; i < r; i++) if (i % 4 && i % 3) k++; return ['stampede', 'long', 'quick', 'gold'][k % 4]; }; // stages 2, 5, 7, 10, then round again
 const goalKey = 'goals-' + HUNT_KEY, goalsThisHunt = [];
 // a rank for each hunt from the goals you've done there, and one for the whole game across every hunt
 const RANKS = ['Greenhorn', 'Hunter', 'Woodsman', 'Expert', 'Master'];
@@ -2908,7 +2912,7 @@ function endStage(why) {
     S.jingle([659, 784, 988, 1319, 1568], 0.1);
     state = 'roundEnd'; stateT = 3.5; drawBoard();
     if (round % 3 === 0) { state = 'preBonus'; stateT = 3.5; }
-  } else { hitsRound = -1; setMsg(why || 'Time!', arc.taken + ' of ' + arc.quota + ' ' + ARC_SET.noun); setTimeout(() => { if (state !== 'over') gameOver(); }, 1600); state = 'wave'; waveT = 99; }
+  } else { hitsRound = -1; setMsg(why || 'Time!', arc.taken + ' of ' + arc.quota + ' ' + ARC_SET.noun); setTimeout(() => { if (state !== 'over') gameOver(); }, 1600); state = 'failed'; } // 'failed' just waits for the game-over screen
 }
 const dustAt = V3(), GLINT = [0xffe9a8, 0xfff6d6];
 const DUST = SEASON === 'winter' || SNOWING || HUNT_KEY === 'polar' ? [0xf2f4f8, 0xdfe4ea] : [0x7a6444, 0x8f7c56, 0x5a4a32];
@@ -3056,7 +3060,7 @@ function updateCritter(c, dt, i) {
       if ((c.stateT -= dt) <= 0) { c.state = 'walk'; c.stateT = rand(2.5, 5); }
       break;
     case 'leave': case 'run': {
-      const sp = c.state === 'run' ? (c.sp.run || c.speed * 3) : c.speed * 1.2;
+      const base = c.speed || c.sp.spd || 1.5, sp = c.state === 'run' ? (c.sp.run || base * 3) : base * 1.2;
       if (c.state === 'run' && !c.dest.fleeing) { const a = az(p.x, p.z); c.dest = polar(a + rand(-0.3, 0.3), 80); c.dest.fleeing = true; }
       step(c.dest.x, c.dest.z, sp);
       if (Math.hypot(p.x, p.z) > 70) { scene.remove(c.g); birds.splice(i, 1); if (!tally[c.slot]) tally[c.slot] = 2; drawBoard(); return true; }
@@ -3091,7 +3095,7 @@ function mauled(c) {
   if (state === 'over') return;
   S.roar(c.g.position, c.sp); haptic(hands.gun, 1, 400); haptic(hands.load, 1, 400);
   c.state = 'leave'; const a = az(c.g.position.x, c.g.position.z); c.dest = polar(a, 80);
-  hitsRound = -99; // round is lost
+  hitsRound = -99; state = 'failed'; // round is lost: stop the stage clock and the spawns
   setMsg(c.sp.name === 'Bigfoot' ? 'Bigfoot shook the stand!' : 'The bear got to the stand!', 'You climbed down and called it a day');
   fleeAll(''); setTimeout(() => { if (state !== 'over') gameOver(); }, 1800);
 }
@@ -3194,7 +3198,7 @@ const DAILIES = [
   { id: 'acc', text: 'Shoot 70% or better with at least 6 in the bag', test: () => bag >= 6 && shotsFired && bag / shotsFired >= 0.7 },
   { id: 'goose', text: 'Bag a Canada goose', test: () => (bagBy['Canada goose'] || 0) >= 1, when: () => HUNT_KEY === 'duck' },
   { id: 'limit', text: 'Fill your bag limit', test: r => r === 'limit', when: () => !ARC },
-  { id: 'r3', text: 'Clear 3 rounds in one hunt', test: () => round >= 4 },
+  { id: 'r3', text: 'Clear 3 stages in one hunt', test: () => round >= 4, when: () => ARC },
 ];
 const DAY = (() => { const d = new Date(); return d.getFullYear() * 1000 + Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5); })();
 const DAILY_POOL = DAILIES.filter(d => !d.when || d.when()), DAILY = DAILY_POOL[DAY % DAILY_POOL.length]; // only challenges this hunt can actually give you
@@ -3306,12 +3310,12 @@ function endHunt(result) {
 }
 function fmtDate(t) { const d = new Date(t); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); }
 function renderLog() {
-  const c = $('logc'), esc = t => String(t).replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]));
-  const hunts = huntLog.length, birdsAll = huntLog.reduce((a, h) => a + h.b, 0), shotsAll = huntLog.reduce((a, h) => a + h.sh, 0);
+  const c = $('logc'), esc = t => String(t ?? '').replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]));
+  const hunts = huntLog.length, birdsAll = huntLog.reduce((a, h) => a + (+h.b || 0), 0), shotsAll = huntLog.reduce((a, h) => a + (+h.sh || 0), 0);
   let h = '<h2>Hunt log</h2>';
   h += '<p class="stat">Best ' + esc(HUNT_KEY === 'duck' ? 'duck' : HUNT.label.toLowerCase()) + ' hunt ' + best.toLocaleString() + ' · Lifetime ' + lifetime.toLocaleString() + ' pts</p>';
   if (FLY.includes(HUNT_KEY) && !ARC) h += '<p class="stat">Leg bands collected: ' + bands + '. About 1 bird in 20 wears one, and it is worth triple.</p>';
-  if (topHunts.length) h += '<h3>Top ' + esc(HUNT.label.toLowerCase()) + ' hunts</h3>' + topHunts.map((e, i) => '<p class="stat" style="margin:4px 0;color:' + (i === 0 ? '#ffd166' : '#d9c8e6') + '">' + (i + 1) + '. ' + e.s.toLocaleString() + ' · ' + (ARC ? 'stage ' : 'round ') + e.r + ' · ' + esc(e.g || '') + (e.v ? ' · Veteran' : '') + ' · ' + esc(fmtDate(e.d)) + '</p>').join('');
+  if (topHunts.length) h += '<h3>Top ' + esc(HUNT.label.toLowerCase()) + ' hunts</h3>' + topHunts.map((e, i) => '<p class="stat" style="margin:4px 0;color:' + (i === 0 ? '#ffd166' : '#d9c8e6') + '">' + (i + 1) + '. ' + (+e.s || 0).toLocaleString() + (e.r ? ' · ' + (ARC ? 'stage ' : 'round ') + e.r : '') + (e.g ? ' · ' + esc(e.g) : '') + (e.v ? ' · Veteran' : '') + ' · ' + esc(fmtDate(e.d)) + '</p>').join('');
   h += '<p class="stat">' + hunts + (hunts === 1 ? ' hunt · ' : ' hunts · ') + birdsAll + ' taken · ' + (shotsAll ? Math.round(birdsAll / shotsAll * 100) : 0) + '% shooting' + (ARC ? '' : ' · bag limit ' + BAG + ' a hunt') + '</p>';
   { const dAll = huntLog.reduce((a, e) => a + (e.dbl || 0), 0), cAll = huntLog.reduce((a, e) => a + (e.cl || 0), 0); if (dAll || cAll) h += '<p class="stat">' + dAll + ' doubles · ' + cAll + ' clean kills on big game</p>'; }
   h += '<p class="stat">Today\'s challenge: ' + esc(DAILY.text) + (dailyDone ? ' ✓ done' : ' (+3000)') + '</p>';
@@ -3333,7 +3337,7 @@ function renderLog() {
   if (!hunts) h += '<p class="stat">No hunts yet. Finish one and it shows up here.</p>';
   else {
     h += '<table><tr><th>When</th><th>Conditions</th><th>Gun</th><th>Bag</th><th>Score</th></tr>';
-    for (const e of huntLog.slice(0, 12)) h += '<tr><td>' + esc(fmtDate(e.d)) + '</td><td>' + esc(e.c) + '</td><td>' + esc(e.g) + '</td><td>' + e.b + (e.res === 'limit' ? ' ✓' : '') + '</td><td>' + e.s.toLocaleString() + '</td></tr>';
+    for (const e of huntLog.slice(0, 12)) h += '<tr><td>' + esc(fmtDate(e.d)) + '</td><td>' + esc(e.c) + '</td><td>' + esc(e.g) + '</td><td>' + (+e.b || 0) + (e.res === 'limit' ? ' ✓' : '') + '</td><td>' + (+e.s || 0).toLocaleString() + '</td></tr>';
     h += '</table>';
   }
   h += '<h3>Veteran mode' + (VET ? ': on' : ': off') + '</h3><p class="stat">' + (ARC ? 'Stage clocks 20% shorter, one more to take, more wrong targets, game that stops for less time.' : 'Birds fly 15% faster, you need one more each round, and your belt holds 2 fewer shells.') + ' Every hit scores 50% more. It takes effect on your next hunt.</p><button class="alt" data-vet="1">' + (VET ? 'Turn Veteran off' : 'Turn Veteran on') + '</button>';
@@ -3419,7 +3423,7 @@ function roundEnd() {
     if (hitsRound === ROUND_BIRDS) { score += 10000; sub = 'Perfect round, +10000'; goal('perfect'); }
     let taskLine = '';
     if (wr.task && !GROUND && !ARC) { const ok = wr.task.ok(); if (ok) score += 2000; taskLine = (ok ? 'Side task done: ' : 'Side task missed: ') + wr.task.text.toLowerCase() + (ok ? ' +2000' : ''); }
-    if (round >= 4) goal('round5');
+    if (round >= 2) goal('round5');
     setMsg('Round clear', sub, taskLine);
     S.jingle([659, 784, 988, 1319, 1568], 0.1);
     state = 'roundEnd'; stateT = 3; drawBoard();
@@ -3523,7 +3527,7 @@ function arcHit(b, who) {
     arc.strikes++; arc.combo = 0; score = Math.max(0, score - 1000); b.state = 'hit'; b.t = 0; b.fallSide = 1;
     S.strike(); popText(p.clone().setY(2.4), 'Wrong target! -1000', '#ff7a6a');
     hint('Strike ' + arc.strikes + ' of 3: ' + ARC_SET.noun + ' only');
-    if (arc.strikes >= 3) { hitsRound = -1; setMsg('Three strikes', 'The game warden pulled your tag'); for (const c of birds) if (isLive(c)) flee(c); state = 'wave'; waveT = 99; setTimeout(() => { if (state !== 'over') gameOver(); }, 1800); }
+    if (arc.strikes >= 3) { hitsRound = -1; setMsg('Three strikes', 'The game warden pulled your tag'); for (const c of birds) if (isLive(c)) flee(c); state = 'failed'; setTimeout(() => { if (state !== 'over') gameOver(); }, 1800); }
     drawBoard(); return true;
   }
   if (b.role === 'bonus') {
@@ -3831,7 +3835,7 @@ let deskReload = null;
 function startDeskReload() {
   audio();
   if (deskReload) return;
-  const needs = gs.chambers.some(c => c !== 'live');
+  const needs = gs.chambers.some(c => c !== 'live') || (GUN.mag > 0 && gs.mag < GUN.mag && shellsLeft > 0); // a pump or lever can top up its tube
   if (!needs && !gs.open) return;
   if (!gs.chambers.includes('empty') && !gs.chambers.includes('spent') && gs.open) { gunClose(); return; }
   if (shellsLeft <= 0 && !gs.chambers.includes('spent')) { hint('Out of shells'); return; }
@@ -4041,12 +4045,12 @@ vrBtn.addEventListener('click', async () => {
   try {
     const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
     s.addEventListener('end', () => {
-      session = null; baseRef = null; xrYaw = 0; camera.position.set(PLAYER.x, 1.6 + PLAYER.y, PLAYER.z); vrBtn.textContent = 'Enter VR'; cross.style.display = ''; pouch.visible = board.visible = false; deskGun.root.visible = true;
+      session = null; baseRef = null; xrYaw = 0; if (WALK) { PLAYER.x = headPos.x; PLAYER.z = headPos.z; } camera.position.set(PLAYER.x, 1.6 + PLAYER.y, PLAYER.z); vrBtn.textContent = 'Enter VR'; cross.style.display = ''; pouch.visible = board.visible = false; deskGun.root.visible = true;
       releaseHeld(); fitCamera(); if (state === 'title') titleScreen();
     });
     await renderer.xr.setSession(s);
     baseRef = renderer.xr.getReferenceSpace();
-    xrYaw = 0; { const [x, z] = SPOTS[spotIdx].p; xrS.set(x, PLAYER.y, z); } if (spotIdx || PLAYER.y) applyXRRef();
+    xrYaw = 0; { const [x, z] = WALK ? [PLAYER.x, PLAYER.z] : SPOTS[spotIdx].p; xrS.set(x, PLAYER.y, z); } if (spotIdx || PLAYER.y || WALK) applyXRRef();
     try { renderer.xr.setFoveation(1); } catch (e) {}
     session = s; vrBtn.textContent = 'Exit VR'; cross.style.display = 'none'; deskGun.root.visible = false;
     if (state === 'title') setTimeout(titleScreen, 100);
@@ -4123,10 +4127,10 @@ function wire(conn) {
   conn.on('open', () => {
     NET.status = 'on'; if (!NET.partner) NET.partner = makeHunter(); NET.partner.g.visible = true;
     if (NET.role === 'host') netSend({ t: 'hello', h: location.hash, dec: decoysOut, pts: decoys.children.map(d => [d.position.x, d.position.z]) });
-    else { shellsLeft = 99; moveTo(1); }
+    else { for (const b of birds) scene.remove(b.g); birds.length = 0; for (const b of downed) scene.remove(b.g); downed.length = 0; state = 'title'; shellsLeft = 99; moveTo(1); } // the host runs the hunt from here: drop any solo hunt that was going
     S.jingle([523, 784]); hint(NET.role === 'host' ? 'Your friend joined the hunt' : 'You joined the hunt'); renderNet();
   });
-  conn.on('data', onNet);
+  conn.on('data', m => { try { onNet(m); } catch (e) { console.warn('net message', e); } });
   conn.on('close', () => { NET.conn = null; NET.status = 'off'; if (NET.partner) NET.partner.g.visible = false; for (const p of NET.proxies.values()) scene.remove(p.g); NET.proxies.clear(); hint('Your friend left the hunt'); NET.role = null; renderNet(); });
   conn.on('error', netFail);
 }
@@ -4173,7 +4177,7 @@ function onNet(m) {
   if (m.t === 'pose' && P && Array.isArray(m.p)) { P.tp.set(m.p[0], m.p[1], m.p[2]); P.tq.set(m.p[3], m.p[4], m.p[5], m.p[6]); if (!P.seen) { P.seen = 1; P.g.position.copy(P.tp); } }
   if (m.snap && guest()) NET.snap = m.snap;
   if (NET.role === 'host') {
-    if (m.t === 'shot') partnerShot(m.o, m.d);
+    if (m.t === 'shot' && Array.isArray(m.o) && Array.isArray(m.d)) partnerShot(m.o, m.d);
     if (m.t === 'cmd') {
       if (m.c === 'start' && (state === 'title' || state === 'over') && canStart) startGame();
       if (m.c === 'send' && Array.isArray(m.pt)) sendDog(V3(...m.pt));
@@ -4435,7 +4439,7 @@ function tick() {
   else if (state === 'ready') {
     // if the player never sends the dog, it goes on its own after a while
     if (BIG || HUNT.flight === 'pass') { if ((idleT += dt) > (BIG ? 6 : 2.5)) { idleT = -1e9; spawnWave(rand(0, Math.PI * 2), 40); } }
-    else if (!WALK && (idleT += dt) > 9 && !dogBusy()) { const a = viewYaw() + rand(-0.6, 0.6); sendDog(polar(a, 9)); }
+    else if (!WALK && (idleT += dt) > 9 && !dogBusy() && !dog.fetching) { const a = viewYaw() + rand(-0.6, 0.6); sendDog(polar(a, 9)); }
   }
   else if (state === 'wave') {
     waveT -= dt;
